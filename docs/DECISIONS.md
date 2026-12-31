@@ -45,7 +45,33 @@ Rule adopted at the start: every visual element must encode something about the 
 - Zoom buttons, Reset view, Overview, Rotate. Zoomed out, areas show a name and a one-line description.
 - Time-to-find log (first keystroke to opening a repository), per view, stored in the browser.
 
+## Spacing guarantee (added during review of the embedding model)
+- With the real model, one type gained five or six members and its nodes sat too close: the polygon radius grew
+  slowly with group size, so the gap between neighbours shrank as groups got larger.
+- The radius is now derived from a fixed neighbour distance (64 units), so spacing is the same for any group size.
+- The sphere radius is a minimum and grows automatically until no two areas touch.
+- Areas are wrapped onto the sphere with an azimuthal equidistant projection, which keeps spacing at the rim of a
+  large area. The earlier projection squeezed it.
+
+## Uniform classification (added during review of the embedding model)
+- With raw fields, the model grouped five unrelated repositories as "Html + Web": most had no description, so the
+  language was the only signal. Every repository now has the same five classification fields, written after reading
+  its files. Similarity uses name, purpose, domain and kind, and ignores the programming language.
+- Two repositories are empty and one holds only a README; they are classified as placeholders, by their stated intent.
+
+## Embedding model (feature/embedding-model)
+- Similarity now comes from `all-MiniLM-L6-v2` run in the browser with Transformers.js 4.3.2 (WebAssembly, 8-bit
+  quantised). WebGPU was not needed at this scale and is left for larger sets.
+- Keyword (TF-IDF) vectors are kept: for BM25 search, for term explanations, and as the fallback.
+- Thresholds for embedding similarity are relative (mean + z standard deviations), because cosine values from an
+  embedding model have a non-zero baseline and fixed keyword thresholds would merge everything into one cluster.
+- Link weights are rescaled for drawing; the panel shows the true cosine value.
+- Vectors are looked up in `embeddings.json`, then the browser cache, then computed. Reorganising the map waits
+  until no repository is open, because it moves every node.
+
 ## Not verified
 - Motion smoothness was judged from still frames only.
 - The Claude ranking was tested against a stand-in, not the live service.
 - Voice search was not tested.
+- The embedding feature was tested with a stand-in model that returns bag-of-words vectors. The real model
+  download, its speed, and the quality of its clusters were not verified before the pull request.

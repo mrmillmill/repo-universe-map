@@ -304,7 +304,7 @@
       el._sharp.style.opacity = (1 - ramp(depth, 0.26, 0.34)).toFixed(3);
       el._smear.style.opacity = (0.8 * ramp(depth, 0.26, 0.34) * (1 - ramp(depth, 0.5, 0.95))).toFixed(3);
     }
-    var last = 0, running = true, front = null;
+    var last = 0, running = true, front = null, labelZoom = 1;
     function frame(now) {
       if (!running) return;
       var dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
@@ -343,6 +343,13 @@
       var nearRank = {}; order.forEach(function (o, k) { nearRank[o[1]] = k; });
       front = front === null ? frontNow : front + (frontNow - front) * kFade;
       zoomOut = ramp(orbit.radius, R * 3.2, R * 3.8);
+      // Label text grows as the camera moves in, so names stay legible next to nodes that have become large.
+      // Stepped in tenths so the browser re-lays text only occasionally, not every frame.
+      var lz = Math.round(Math.max(1, Math.min(2.2, Math.pow(HOME.radius / orbit.radius, 0.65))) * 10) / 10;
+      if (lz !== labelZoom) {
+        labelZoom = lz; labelLayer.style.setProperty('--lz', lz);
+        nodes.forEach(function (n) { n.el._w = 0; });      // cached label widths are stale at the new size
+      }
       boundMat.opacity = 0.13 * ramp(orbit.radius, R * 0.9, R * 2);   // boundary rings fade out in the close-up
       links.forEach(function (l) { l.mesh.material.opacity += (l.opGoal * (1 - 0.6 * zoomOut) - l.mesh.material.opacity) * kFade; });
       ring.material.opacity += ((focusIndex >= 0 ? 1 - 0.55 * nodes[focusIndex].calm : 1) - ring.material.opacity) * kFade;
@@ -380,9 +387,9 @@
         if (!h || !h.mesh.visible) return;
         h.mesh.material.opacity += (h.opGoal - h.mesh.material.opacity) * kFade; if (!reduceMotion) h.mesh.rotation.y += dt * 0.02;
         h.tl += ((zoomOut > 0.5 ? 1 : Math.max(0, Math.min(1, (camera.position.distanceTo(h.top) - front) / (R * 0.7)))) - h.tl) * kFade;
-        place(h.el, h.top, 0, -10, h.tl);
+        place(h.el, h.top, 0, -10 * labelZoom, h.tl);
         var hsp = h.tl < 0.3 ? toScreen(h.top) : null;      // a readable type label is an obstacle for repository labels
-        if (hsp) { var hw = h.label.length * 8.6 + 12; taken.push([hsp[0] - hw / 2, hsp[1] - 11, hw, 16]); }
+        if (hsp) { var hw = (h.label.length * 8.6 + 12) * labelZoom; taken.push([hsp[0] - hw / 2, hsp[1] - 11 * labelZoom, hw, 16 * labelZoom]); }
       });
       // Repository labels: most important first, each takes the first free position around its node
       // (right, left, below, above). A label with no free position is not shown as text.
@@ -396,8 +403,8 @@
       cands.forEach(function (i) {
         var n = nodes[i], el = n.el;
         if (!el._w) el._w = el._sharp.offsetWidth || 80;
-        var w = el._w, hgt = n.state === 'focus' ? 21 : 17, pr = n.pr;
-        var slots = [[pr + 7, -9], [-pr - 7 - w, -9], [-w / 2, pr + 4], [-w / 2, -pr - 4 - hgt]];
+        var w = el._w, hgt = (n.state === 'focus' ? 21 * Math.min(labelZoom, 1.4) : 17 * labelZoom), pr = n.pr;
+        var slots = [[pr + 7, -hgt / 2], [-pr - 7 - w, -hgt / 2], [-w / 2, pr + 4], [-w / 2, -pr - 4 - hgt]];
         var found = -1, bestCost = Infinity;
         for (var k = 0; k < 4; k++) {
           var x = n.sp[0] + slots[k][0], y = n.sp[1] + slots[k][1], clash = false, q;
@@ -427,8 +434,8 @@
       var kMove = reduceMotion ? 1 : 1 - Math.exp(-dt * 9);
       nodes.forEach(function (n) {
         if (n.hidden) return;
-        var w = n.el._w || 80, hgt = n.state === 'focus' ? 21 : 17, pr = n.pr, sl = n.slot || 0;
-        var tx = sl === 0 ? pr + 7 : sl === 1 ? -pr - 7 - w : -w / 2, ty = sl === 2 ? pr + 4 : sl === 3 ? -pr - 4 - hgt : -9;
+        var w = n.el._w || 80, hgt = (n.state === 'focus' ? 21 * Math.min(labelZoom, 1.4) : 17 * labelZoom), pr = n.pr, sl = n.slot || 0;
+        var tx = sl === 0 ? pr + 7 : sl === 1 ? -pr - 7 - w : -w / 2, ty = sl === 2 ? pr + 4 : sl === 3 ? -pr - 4 - hgt : -hgt / 2;
         if (n.ox === undefined) { n.ox = tx; n.oy = ty; }
         n.ox += (tx - n.ox) * kMove; n.oy += (ty - n.oy) * kMove;
         n.tl += (n.want - n.tl) * kFade;
@@ -467,7 +474,7 @@
     root.requestAnimationFrame(frame);
 
     return { setView: setView, flyTo: flyTo, reset: reset, overview: overview, zoomBy: zoomBy, whenArrived: whenArrived, setAutoRotate: setAutoRotate,
-      stop: function () { running = false; }, reduceMotion: reduceMotion };
+      stop: function () { running = false; try { renderer.dispose(); renderer.forceContextLoss(); } catch (e) {} }, reduceMotion: reduceMotion };
   }
 
   root.RepoScene = { create: create };

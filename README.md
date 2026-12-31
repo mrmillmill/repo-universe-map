@@ -11,6 +11,7 @@ Prototype data: the 17 public repositories of github.com/mrmillmill.
     npm install        # only needed for the browser tests (three.js is loaded from a CDN by the page)
     npm run serve      # then open http://localhost:8765
     npm test           # unit tests for the pipeline
+    npm run embed      # optional: precompute embeddings into site/embeddings.json
 
 The page is static: `site/index.html` plus three scripts and one data file. No backend.
 
@@ -20,26 +21,66 @@ The page is static: `site/index.html` plus three scripts and one data file. No b
 | --- | --- |
 | `site/repos.json` | Input data: one record per repository |
 | `site/pipeline.js` | Text to vectors, similarity, graph, clustering, layout, search. Pure functions, no DOM |
+| `site/embedder.js` | Loads the sentence-embedding model in the browser (Transformers.js), on demand |
 | `site/scene.js` | Three.js rendering, camera, labels, depth effects |
 | `site/app.js` | Search pane, details panel, list view, voice, timing log |
 | `site/index.html` | Markup and styles |
+| `scripts/embed.mjs` | Precomputes repository embeddings into `site/embeddings.json` |
 | `test/pipeline.test.js` | Unit tests (Node, no dependencies) |
 | `test/browser/` | Headless Chrome scripts used during development (Playwright, Python) |
 | `docs/DECISIONS.md` | What was built and why, in order |
 | `docs/ROADMAP.md` | Planned work |
 | `docs/BRANCHING.md` | Branch roles and the release flow |
 
+## Repository records and classification
+
+Each record in `site/repos.json` carries a `classification` with the same five fields for every repository:
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `kind` | What sort of thing it is | Interactive simulator, REST API, Static website, Mobile application, Script, Test suite, Tutorial exercise, Writing, Placeholder |
+| `domain` | Subject area, as `Area: topic` | for example `Education: mathematics`, `Health: medication management` |
+| `platform` | Where it runs | Browser, Node.js server, iOS, Python, Jekyll site, None |
+| `purpose` | One sentence, verb first, saying what it does | free text |
+| `status` | State of the code | active, archived, placeholder |
+
+Similarity is computed from the name, `purpose`, `domain` and `kind`. The programming language is deliberately left
+out: shared technology is a structural relationship, handled separately. The classifications were written after
+reading each repository's files, not only its GitHub description.
+
 ## How it works
 
-1. **Vectors.** Each repository's name, description, README excerpt and language become a TF-IDF vector,
-   with a small hand-written table of related terms.
-2. **Links.** Cosine similarity between vectors; each repository links to its 3 nearest neighbours above 0.12.
-3. **Types.** Agglomerative clustering (average linkage, cutoff 0.16).
-4. **Areas.** Types and unclustered repositories are clustered again at a looser cutoff (0.07).
+1. **Vectors.** Two kinds, both built from each repository's name, description, README excerpt and language:
+   - *Meaning:* a 384-dimension vector from the sentence-embedding model `all-MiniLM-L6-v2`, run in the browser
+     with Transformers.js. Used for similarity, links, types and areas when available.
+   - *Keywords:* a TF-IDF vector with a small hand-written table of related terms. Always built. Used for keyword
+     search, for the "shares" explanations, and for similarity when the model cannot load.
+2. **Links.** Cosine similarity between vectors; each repository links to its 3 nearest neighbours above a threshold.
+3. **Types.** Agglomerative clustering (average linkage).
+4. **Areas.** Types and unclustered repositories are clustered again at a looser cutoff.
+
+   Thresholds for keyword vectors are fixed (0.12 link, 0.16 type, 0.07 area). Embedding similarities sit on a
+   different scale, so their thresholds are set relative to the data: mean + z standard deviations of all pairwise
+   values, with z chosen to match where the keyword thresholds sit in the keyword distribution.
 5. **Layout.** Deterministic. Areas get evenly spaced directions on a sphere; types form regular shapes
    inside an area; depth is scattered so nothing lies on one plane.
-6. **Search.** Vector rank and BM25 keyword rank fused with reciprocal rank fusion. Where the host page
-   can ask Claude, a meaning-based ranking is fused in as a third list.
+6. **Search.** Vector rank and BM25 keyword rank fused with reciprocal rank fusion. A meaning-based ranking is
+   fused in as a third list: the query is embedded by the local model and compared with the repository vectors.
+   Inside claude.ai, where the model cannot be downloaded, Claude supplies that ranking instead.
+
+## Embeddings: where the vectors come from
+
+The page looks for repository vectors in this order and uses the first complete set:
+
+1. `site/embeddings.json`, produced by `npm run embed`. Commit it so every visitor gets a meaning-based map on
+   first paint with no model download.
+2. The browser's own cache (`localStorage`), filled the first time the model runs.
+3. Otherwise the map opens organised by keywords, downloads the model (about 25 MB, cached by the browser),
+   embeds the repositories and reorganises once. The header shows the current state.
+
+A stored vector is reused only if the model name matches and the repository's text hash is unchanged.
+The model is also loaded when the search pane opens, because search text has to be embedded too.
+If the model cannot load (offline, or a host that blocks the download), everything keeps working on keywords.
 
 ## Visual encoding
 
@@ -55,9 +96,9 @@ The page is static: `site/index.html` plus three scripts and one data file. No b
 
 ## Known limits
 
-- Similarity is lexical, not a sentence-embedding model. It only matches words it has seen.
+- `site/embeddings.json` is not committed yet, so the first visit starts on keywords and reorganises once.
+- The embedding thresholds were derived from the keyword distribution and tested with synthetic vectors only.
 - Most of the sample repositories have no description or README, so clustering has little text to use.
 - `repos.json` was assembled by hand from the profile page; there is no GitHub API fetch yet.
-- Voice search and the Claude ranking depend on capabilities of the page host (built as a claude.ai artifact).
-  Outside that host, voice uses the browser's speech recognition where available and the Claude ranking is skipped.
+- Voice search uses the browser's speech recognition where available. The Claude ranking exists only inside claude.ai.
 - Area and type names are generated from shared terms and can read mechanically.
