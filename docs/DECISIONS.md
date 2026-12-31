@@ -45,6 +45,14 @@ Rule adopted at the start: every visual element must encode something about the 
 - Zoom buttons, Reset view, Overview, Rotate. Zoomed out, areas show a name and a one-line description.
 - Time-to-find log (first keystroke to opening a repository), per view, stored in the browser.
 
+## Spacing guarantee (added during review of the embedding model)
+- With the real model, one type gained five or six members and its nodes sat too close: the polygon radius grew
+  slowly with group size, so the gap between neighbours shrank as groups got larger.
+- The radius is now derived from a fixed neighbour distance (64 units), so spacing is the same for any group size.
+- The sphere radius is a minimum and grows automatically until no two areas touch.
+- Areas are wrapped onto the sphere with an azimuthal equidistant projection, which keeps spacing at the rim of a
+  large area. The earlier projection squeezed it.
+
 ## Embedding model (feature/embedding-model)
 - Similarity now comes from `all-MiniLM-L6-v2` run in the browser with Transformers.js 4.3.2 (WebAssembly, 8-bit
   quantised). WebGPU was not needed at this scale and is left for larger sets.

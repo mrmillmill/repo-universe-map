@@ -12,9 +12,9 @@ assert.deepStrictEqual([name(m.links[0].source),name(m.links[0].target)],['gauss
 assert.strictEqual(m.types.reduce((s,t)=>s+t.members.length,0),repos.length);
 // layout deterministic and inside the sphere
 assert.deepStrictEqual(m.nodes.map(n=>n.pos),m2.nodes.map(n=>n.pos));
-m.nodes.forEach(n=>assert(Math.hypot(...n.pos)<=opts.R+1e-6,'inside sphere '+Math.hypot(...n.pos)));
+m.nodes.forEach(n=>assert(Math.hypot(...n.pos)<=m.R+1e-6,'inside sphere '+Math.hypot(...n.pos)));
 let minD=Infinity;for(let i=0;i<m.nodes.length;i++)for(let j=i+1;j<m.nodes.length;j++)minD=Math.min(minD,Math.hypot(m.nodes[i].pos[0]-m.nodes[j].pos[0],m.nodes[i].pos[1]-m.nodes[j].pos[1],m.nodes[i].pos[2]-m.nodes[j].pos[2]));
-assert(minD>=22,'no two nodes closer than 22 units: '+minD);
+assert(minD>=50,'no two nodes closer than 50 units: '+minD);
 // linked pairs sit closer than the average pair
 const dist=(a,b)=>Math.hypot(a.pos[0]-b.pos[0],a.pos[1]-b.pos[1],a.pos[2]-b.pos[2]);
 let all=0,c=0;for(let i=0;i<m.nodes.length;i++)for(let j=i+1;j<m.nodes.length;j++){all+=dist(m.nodes[i],m.nodes[j]);c++;}
@@ -64,4 +64,12 @@ console.log('area separation ok');
   assert.strictEqual(dm.areas.reduce((s,a)=>s+a.members.length,0),repos.length);
   const hits=P.denseSearch(embed(m.index.vectors[gp]),dense,5); assert.strictEqual(hits[0].index,gp);
   assert.strictEqual(P.hashText(P.embedText(repos[0])),P.hashText(P.embedText(repos[0]))); assert.notStrictEqual(P.hashText('a'),P.hashText('b'));
+  // spacing holds for larger groups too: build a set where one type has 6 and another 9 members
+  { const big=[]; for(let k=0;k<6;k++) big.push({id:'x/a'+k,name:'alpha-tool-'+k,words:'alpha tool',description:'alpha tool for widgets',readme:'',language:'Go',updated:'2026-01-0'+(k+1)});
+    for(let k=0;k<9;k++) big.push({id:'x/b'+k,name:'beta-lib-'+k,words:'beta library',description:'beta library for parsing',readme:'',language:'Rust',updated:'2026-02-0'+(k+1)});
+    for(let k=0;k<4;k++) big.push({id:'x/c'+k,name:'misc'+k,words:['zeta','omega','kappa','sigma'][k],description:'',readme:'',language:'',updated:'2025-01-01'});
+    const bm=P.buildModel(big,opts); let mn=Infinity; const sameType=[];
+    for(let i=0;i<bm.nodes.length;i++)for(let j=i+1;j<bm.nodes.length;j++){const dd=Math.hypot(bm.nodes[i].pos[0]-bm.nodes[j].pos[0],bm.nodes[i].pos[1]-bm.nodes[j].pos[1],bm.nodes[i].pos[2]-bm.nodes[j].pos[2]); mn=Math.min(mn,dd);}
+    assert(mn>=50,'large groups keep their spacing: '+mn.toFixed(1)); bm.nodes.forEach(n=>assert(Math.hypot(...n.pos)<=bm.R+1e-6));
+    console.log('large-group spacing ok: min distance',mn.toFixed(0),'units, type sizes',bm.types.map(t=>t.members.length).join('/'),', sphere R',bm.R.toFixed(0)); }
   console.log('dense tests passed:',dm.links.length,'links, type sizes',sizes.join('/'),', baseline',th.mean.toFixed(2),'link threshold',th.minSim.toFixed(2)); }

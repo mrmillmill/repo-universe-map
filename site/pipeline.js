@@ -345,7 +345,10 @@
     }
     return out;
   }
-  function polyRadius(m) { return m === 1 ? 0 : m === 2 ? 12 : m <= 6 ? 11 + 1.6 * m : 24 * Math.ceil((Math.sqrt(12 * (m - 1) + 9) - 3) / 6); }
+  // Radius of a type's shape such that neighbouring repositories are always STEP apart, whatever the group size:
+  // a regular polygon with m vertices and side STEP has circumradius STEP / (2 sin(pi / m)).
+  var STEP = 32;      // multiplied by `spread`; with spread 2 no two repositories of a type are closer than 64 units
+  function polyRadius(m) { return m === 1 ? 0 : m <= 6 ? STEP / (2 * Math.sin(Math.PI / m)) : STEP * Math.ceil((Math.sqrt(12 * (m - 1) + 9) - 3) / 6); }
   // spread multiplies every distance inside an area (1 = original spacing, 2 = twice as far apart).
   // gap multiplies the distance between the types (and stray repositories) that share an area.
   function structuredLayout(N, links, items, areas, areaOfItem, R, spread, gap) {
@@ -373,36 +376,54 @@
       }
       slotOf[pick] = slot; used[slot] = true; placed.push(pick);
     }
-    var pos = new Array(N), S = R * 0.78;
+    // Pass 1: lay every area out flat, in its own local coordinates, and measure it.
+    function hash(n) { var x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }
+    var local = areas.map(function (area, ai) {
+      var its = area.items.slice().sort(function (a, b) { return items[b].members.length - items[a].members.length || a - b; });
+      var foot = 0; its.forEach(function (k) { foot = Math.max(foot, polyRadius(items[k].members.length) * spread + 10); });
+      var centres = ringPlace(its.length, 2 * foot + 45 * gap);
+      var ringR = 0; centres.forEach(function (c) { ringR = Math.max(ringR, Math.hypot(c[0], c[1])); });
+      var deep = its.length > 1 ? Math.min(70, 0.6 * ringR + 14 * spread) : 0, shallow = 13 * spread, pts = [], radius = 0;
+      its.forEach(function (k, idx) {
+        var m = items[k].members.length, pr = polyRadius(m) * spread, shape;
+        if (m === 1) shape = [[0, 0]];
+        else if (m === 2) shape = [[0, pr], [0, -pr]];                       // pair: one above the other
+        else if (m <= 6) shape = items[k].members.map(function (_, q) { var a = q * 2 * Math.PI / m; return [pr * Math.sin(a), pr * Math.cos(a)]; });
+        else shape = ringPlace(m, STEP * spread);
+        items[k].members.forEach(function (node, q) {
+          var x = centres[idx][0] + shape[q][0], y = centres[idx][1] + shape[q][1];
+          // Depth scatter: each group, and each repository in it, sits at its own distance from the sphere's centre,
+          // so an area is a loose 3D cloud and never lines up on one flat plane. Deterministic: the same on every load.
+          var z = deep * (hash(ai * 31 + idx * 7 + 1) - 0.5) + (m > 1 ? shallow * (hash(node * 17 + 5) - 0.5) : 0);
+          pts.push({ node: node, x: x, y: y, z: z }); radius = Math.max(radius, Math.hypot(x, y));
+        });
+      });
+      return { pts: pts, radius: radius };
+    });
+    // Pass 2: size the sphere so that no two areas touch. R is a minimum; the sphere grows when the data needs room.
+    var S = R * 0.78;
+    for (i = 0; i < n; i++) {
+      S = Math.max(S, local[i].radius * 1.25);
+      for (j = i + 1; j < n; j++) {
+        var a = slots[slotOf[i]], b = slots[slotOf[j]], chord = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        S = Math.max(S, (local[i].radius + local[j].radius + 60) / chord);
+      }
+    }
+    // Pass 3: wrap each flat area onto the sphere. Distance from the area's centre is kept as arc length
+    // (azimuthal equidistant projection), so spacing is not squeezed toward the rim of a large area.
+    var pos = new Array(N);
     areas.forEach(function (area, ai) {
       var d = slots[slotOf[ai]];
       var up = Math.abs(d[1]) > 0.97 ? [1, 0, 0] : [0, 1, 0], dot = up[0] * d[0] + up[1] * d[1] + up[2] * d[2];
       var u = [up[0] - dot * d[0], up[1] - dot * d[1], up[2] - dot * d[2]], ul = Math.hypot(u[0], u[1], u[2]);
       u = [u[0] / ul, u[1] / ul, u[2] / ul];
       var v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
-      var its = area.items.slice().sort(function (a, b) { return items[b].members.length - items[a].members.length || a - b; });
-      var foot = 0; its.forEach(function (k) { foot = Math.max(foot, (polyRadius(items[k].members.length) + 9) * spread); });
-      var centres = ringPlace(its.length, (2 * foot + 8) * gap);
-      // Depth scatter: each group, and each repository in it, sits at its own distance from the sphere's centre,
-      // so an area is a loose 3D cloud and never lines up on one flat plane. Deterministic: the same on every load.
-      function hash(n) { var x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }
-      var ringR = 0; centres.forEach(function (c) { ringR = Math.max(ringR, Math.hypot(c[0], c[1])); });
-      var deep = its.length > 1 ? Math.min(70, 0.6 * ringR + 14 * spread) : 0, shallow = 13 * spread;
-      its.forEach(function (k, idx) {
-        var m = items[k].members.length, local = m === 2 ? [[0, 12 * spread], [0, -12 * spread]] : ringPlace(m, 0).map(function (q) { return q; });
-        if (m > 2 && m <= 6) { var pr = polyRadius(m) * spread; local = items[k].members.map(function (_, q) { var a = q * 2 * Math.PI / m; return [pr * Math.sin(a), pr * Math.cos(a)]; }); }
-        if (m > 6) local = ringPlace(m, 24 * spread);
-        if (m === 1) local = [[0, 0]];
-        items[k].members.forEach(function (node, q) {
-          var x = centres[idx][0] + local[q][0], yy = centres[idx][1] + local[q][1];   // x along v, y along u (up)
-          // Wrap the area onto the sphere's surface, then move each group and repository nearer or farther by its own amount.
-          var z = deep * (hash(ai * 31 + idx * 7 + 1) - 0.5) + (m > 1 ? shallow * (hash(node * 17 + 5) - 0.5) : 0);
-          var qx = d[0] * S + x * v[0] + yy * u[0], qy = d[1] * S + x * v[1] + yy * u[1], qz = d[2] * S + x * v[2] + yy * u[2];
-          var ql = (S + z) / Math.hypot(qx, qy, qz);
-          pos[node] = [qx * ql, qy * ql, qz * ql];
-        });
+      local[ai].pts.forEach(function (p) {
+        var r = Math.hypot(p.x, p.y), th = r / S, c = Math.cos(th), sn = r ? Math.sin(th) / r : 0, rad = S + p.z;   // x along v, y along u (up)
+        pos[p.node] = [rad * (c * d[0] + sn * (p.x * v[0] + p.y * u[0])), rad * (c * d[1] + sn * (p.x * v[1] + p.y * u[1])), rad * (c * d[2] + sn * (p.x * v[2] + p.y * u[2]))];
       });
     });
+    pos.R = S / 0.78;
     return pos;
   }
 
@@ -428,6 +449,7 @@
     var built = buildAreas(types, g.sim, index, strength, opts.areaCutoff || 0.07);
     var pos = opts.layout === 'force' ? layout(N, g.links, typeOf, clustered, opts.R, opts.seed || 7)
       : structuredLayout(N, g.links, built.items, built.areas, built.areaOfItem, opts.R, opts.spread, opts.gap);
+    if (pos.R) opts = Object.assign({}, opts, { R: pos.R });   // the layout may have enlarged the sphere
     strength.fill(0);
     var neighbours = repos.map(function () { return []; });
     g.links.forEach(function (l, li) {
