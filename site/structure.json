@@ -4,7 +4,8 @@
    "files": 5,
    "languages": {
     "Markdown": 1,
-    "HTML": 1
+    "HTML": 1,
+    "JavaScript": 1
    },
    "dependencies": [],
    "services": [],
@@ -16,7 +17,8 @@
   "mrmillmill/precalculus-simulator": {
    "files": 1,
    "languages": {
-    "HTML": 1
+    "HTML": 1,
+    "JavaScript": 1
    },
    "dependencies": [],
    "services": [],
@@ -27,7 +29,7 @@
    "files": 5,
    "languages": {
     "Markdown": 1,
-    "JavaScript": 1,
+    "JavaScript": 2,
     "HTML": 1
    },
    "dependencies": [
@@ -158,7 +160,8 @@
    "files": 21,
    "languages": {
     "Markdown": 2,
-    "HTML": 7
+    "HTML": 7,
+    "JavaScript": 2
    },
    "dependencies": [
     "gem:github-pages",

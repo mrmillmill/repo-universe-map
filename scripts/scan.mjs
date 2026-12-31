@@ -41,6 +41,8 @@ for (const repo of repos) {
     if (!TEXT.has(ext) && base !== 'Gemfile') continue;
     const text = read(join(dir, f));
     if (!text) continue;
+    // JavaScript written inside a page (a <script> element with a body and no src) is still JavaScript.
+    if (ext === '.html' && /<script(?![^>]*\bsrc=)(?![^>]*type=["'](?:application\/(?:ld\+)?json|text\/template))[^>]*>\s*\S/i.test(text)) languages.JavaScript = (languages.JavaScript || 0) + 1;
     if (base === 'package.json') { try { const p = JSON.parse(text); for (const k of ['dependencies', 'devDependencies']) for (const d of Object.keys(p[k] || {})) deps.add('npm:' + d); } catch {} }
     if (base === 'Gemfile') for (const m of text.matchAll(/^\s*gem\s+['"]([^'"]+)['"]/gm)) deps.add('gem:' + m[1]);
     if (ext === '.py') for (const m of text.matchAll(/^\s*(?:import|from)\s+([A-Za-z_][\w]*)/gm)) if (!PY_STDLIB.has(m[1])) deps.add('py:' + m[1]);
