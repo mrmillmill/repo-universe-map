@@ -1,0 +1,411 @@
+/* Repo map pipeline: text -> TF-IDF vectors -> cosine similarity -> kNN graph -> type clusters -> hybrid search.
+   Pure functions, no DOM. Loaded as a classic script in the page and with require() in Node tests.
+   The vectorizer is lexical (TF-IDF plus a small related-term table). Swap vectorize() for a
+   sentence-embedding model when a backend or model host is available; everything downstream is unchanged. */
+(function (root) {
+  'use strict';
+
+  var STOP = ('a an and are as at be by for from has have i in into is it its my now of on or that the this to ' +
+    'use uses using with your you all no not can will than then so easy available contains').split(' ');
+  var STOPSET = {}; STOP.forEach(function (w) { STOPSET[w] = 1; });
+
+  // Variant spellings and inflections mapped to one canonical term.
+  var CANON = {
+    apis: 'api', simulators: 'simulator', simulation: 'simulator', simulations: 'simulator', simulate: 'simulator',
+    sim: 'simulator', guass: 'gauss', maths: 'math', mathematics: 'math', website: 'web', site: 'web', sites: 'web',
+    portal: 'web', webpage: 'web', medications: 'medication', medicine: 'medication', medicines: 'medication',
+    meds: 'medication', prescriptions: 'prescription', memories: 'memory', tests: 'test', testing: 'test',
+    coding: 'code', circuits: 'circuit', drones: 'drone', iphone: 'ios', apps: 'app', application: 'app',
+    applications: 'app', tutorials: 'tutorial', blocks: 'block', repos: 'repository', repo: 'repository',
+    repositories: 'repository', crazy: 'crazyflie', fly: 'crazyflie', flie: 'crazyflie', js: 'javascript',
+    learn: 'learning', teaching: 'learning', education: 'learning', educational: 'learning', course: 'learning',
+    training: 'learning', electronics: 'circuit', electrical: 'circuit', crypto: 'blockchain', llm: 'chatgpt',
+    gpt: 'chatgpt', openai: 'chatgpt', ai: 'chatgpt', health: 'medication', pharmacy: 'medication',
+    backend: 'api', endpoint: 'api', endpoints: 'api', rest: 'api', server: 'api', frontend: 'web',
+    quadcopter: 'drone', uav: 'drone', robotics: 'robot', resume: 'cv', algebra: 'math', calculus: 'precalculus'
+  };
+
+  // Related terms: a term also contributes its broader concept at reduced weight.
+  var RELATED = {
+    precalculus: ['math'], gauss: ['math'], swift: ['ios'], ios: ['mobile'], mobile: ['app'],
+    simulator: ['interactive', 'learning'], tutorial: ['learning'], html: ['web'], medrx: ['medication'],
+    prescription: ['medication'], crazyflie: ['drone'], drone: ['robot'], chatgpt: ['api'], circuit: ['simulator']
+  };
+  var RELATED_WEIGHT = 0.5;
+
+  function tokenize(text) {
+    var raw = String(text || '').toLowerCase().split(/[^a-z0-9]+/);
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var t = raw[i];
+      if (!t || t.length < 2 && t !== 'c') continue;
+      if (STOPSET[t]) continue;
+      out.push(CANON[t] || t);
+    }
+    return out;
+  }
+
+  // Weighted term counts for one repo record. Name words count most, then description, then README.
+  function termWeights(fields) {
+    var w = {};
+    function add(tokens, weight) {
+      tokens.forEach(function (t) {
+        w[t] = (w[t] || 0) + weight;
+        (RELATED[t] || []).forEach(function (r) { w[r] = (w[r] || 0) + weight * RELATED_WEIGHT; });
+      });
+    }
+    add(tokenize(fields.words), 3);
+    add(tokenize(fields.description), 2);
+    add(tokenize(fields.readme), 1);
+    if (fields.language) add(tokenize(fields.language), 0.75);
+    return w;
+  }
+
+  function buildIndex(repos) {
+    var N = repos.length, docs = [], df = {};
+    repos.forEach(function (r) {
+      var w = termWeights(r);
+      docs.push(w);
+      Object.keys(w).forEach(function (t) { df[t] = (df[t] || 0) + 1; });
+    });
+    var idf = {};
+    Object.keys(df).forEach(function (t) { idf[t] = Math.log((N + 1) / (df[t] + 1)) + 1; });
+    var vectors = docs.map(function (w) { return normalize(weigh(w, idf)); });
+    var lengths = docs.map(function (w) { var s = 0; for (var t in w) s += w[t]; return s; });
+    var avgLen = lengths.reduce(function (a, b) { return a + b; }, 0) / Math.max(1, N);
+    return { N: N, docs: docs, df: df, idf: idf, vectors: vectors, lengths: lengths, avgLen: avgLen };
+  }
+
+  function weigh(w, idf) {
+    var v = {};
+    for (var t in w) if (idf[t]) v[t] = (1 + Math.log(w[t])) * idf[t];
+    return v;
+  }
+  function normalize(v) {
+    var s = 0, t; for (t in v) s += v[t] * v[t];
+    s = Math.sqrt(s) || 1;
+    var o = {}; for (t in v) o[t] = v[t] / s;
+    return o;
+  }
+  function cosine(a, b) {
+    var s = 0; for (var t in a) if (b[t]) s += a[t] * b[t];
+    return s;
+  }
+
+  // The terms two vectors have in common, ordered by their contribution to the cosine similarity.
+  function sharedTerms(a, b, n) {
+    var out = [];
+    for (var t in a) if (b[t]) out.push([t, a[t] * b[t]]);
+    out.sort(function (x, y) { return y[1] - x[1]; });
+    return out.slice(0, n || 3).map(function (x) { return x[0]; });
+  }
+
+  // k-nearest-neighbour graph: each node proposes its k most similar nodes; edges below minSim are dropped.
+  function buildGraph(index, opts) {
+    var k = opts.k, minSim = opts.minSim, N = index.N, sim = [], i, j;
+    for (i = 0; i < N; i++) { sim.push(new Array(N).fill(0)); }
+    for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) {
+      sim[i][j] = sim[j][i] = cosine(index.vectors[i], index.vectors[j]);
+    }
+    var seen = {}, links = [];
+    for (i = 0; i < N; i++) {
+      var order = [];
+      for (j = 0; j < N; j++) if (j !== i && sim[i][j] >= minSim) order.push(j);
+      order.sort(function (a, b) { return sim[i][b] - sim[i][a] || a - b; });
+      order.slice(0, k).forEach(function (n) {
+        var a = Math.min(i, n), b = Math.max(i, n), key = a + '-' + b;
+        if (!seen[key]) { seen[key] = 1; links.push({ source: a, target: b, weight: sim[a][b] }); }
+      });
+    }
+    links.sort(function (x, y) { return y.weight - x.weight; });
+    return { sim: sim, links: links };
+  }
+
+  // Agglomerative clustering, average linkage, stops when the best merge falls below cutoff.
+  function cluster(sim, cutoff) {
+    var groups = sim.map(function (_, i) { return [i]; });
+    function avg(a, b) {
+      var s = 0; a.forEach(function (x) { b.forEach(function (y) { s += sim[x][y]; }); });
+      return s / (a.length * b.length);
+    }
+    for (;;) {
+      var best = -1, bi = -1, bj = -1;
+      for (var i = 0; i < groups.length; i++) for (var j = i + 1; j < groups.length; j++) {
+        var s = avg(groups[i], groups[j]);
+        if (s > best) { best = s; bi = i; bj = j; }
+      }
+      if (best < cutoff || bi < 0) break;
+      groups[bi] = groups[bi].concat(groups[bj]);
+      groups.splice(bj, 1);
+    }
+    return groups;
+  }
+
+  // Name each multi-member group by its highest mean-weight shared terms. Singletons form one "Unclustered" type.
+  function labelTypes(groups, index) {
+    var multi = groups.filter(function (g) { return g.length > 1; })
+      .sort(function (a, b) { return b.length - a.length || a[0] - b[0]; });
+    var singles = groups.filter(function (g) { return g.length === 1; }).map(function (g) { return g[0]; });
+    var types = multi.map(function (g) {
+      var score = {};
+      g.forEach(function (i) {
+        var v = index.vectors[i];
+        for (var t in v) { score[t] = score[t] || { sum: 0, n: 0 }; score[t].sum += v[t]; score[t].n++; }
+      });
+      var terms = Object.keys(score).filter(function (t) { return score[t].n >= Math.min(2, g.length); })
+        .sort(function (a, b) { return score[b].n - score[a].n || score[b].sum - score[a].sum; });
+      return { members: g, terms: terms.slice(0, 2), label: terms.slice(0, 2).join(' + ') || 'group' };
+    });
+    if (singles.length) types.push({ members: singles, terms: [], label: 'Unclustered', unclustered: true });
+    return types;
+  }
+
+  // Hybrid search: vector cosine rank and BM25 keyword rank fused with reciprocal rank fusion.
+  // extra (optional): a third ranked list from a meaning-based ranker, [{index, why}], best first. It counts double.
+  function search(query, index, limit, extra) {
+    var qw = {}, tokens = tokenize(query);
+    tokens.forEach(function (t) {
+      qw[t] = (qw[t] || 0) + 1;
+      (RELATED[t] || []).forEach(function (r) { qw[r] = (qw[r] || 0) + RELATED_WEIGHT; });
+    });
+    var qv = normalize(weigh(qw, index.idf));
+    var vec = [], bm = [], k1 = 1.2, b = 0.75, i;
+    for (i = 0; i < index.N; i++) {
+      var c = cosine(qv, index.vectors[i]);
+      if (c > 0) vec.push({ i: i, s: c });
+      var s = 0, d = index.docs[i];
+      tokens.forEach(function (t) {
+        if (!d[t]) return;
+        var idf = Math.log(1 + (index.N - index.df[t] + 0.5) / (index.df[t] + 0.5));
+        s += idf * (d[t] * (k1 + 1)) / (d[t] + k1 * (1 - b + b * index.lengths[i] / index.avgLen));
+      });
+      if (s > 0) bm.push({ i: i, s: s });
+    }
+    var by = function (x, y) { return y.s - x.s || x.i - y.i; };
+    vec.sort(by); bm.sort(by);
+    var K = 60, fused = {}, cos = {};
+    vec.forEach(function (r, rank) { fused[r.i] = (fused[r.i] || 0) + 1 / (K + rank + 1); cos[r.i] = r.s; });
+    bm.forEach(function (r, rank) { fused[r.i] = (fused[r.i] || 0) + 1 / (K + rank + 1); });
+    var why = {};
+    (extra || []).forEach(function (r, rank) { fused[r.index] = (fused[r.index] || 0) + 2 / (K + rank + 1); why[r.index] = r.why || 'related in meaning'; });
+    return Object.keys(fused).map(function (key) {
+      return { index: +key, score: fused[key], cosine: cos[key] || 0, terms: sharedTerms(qv, index.vectors[+key], 3), why: why[key] || '' };
+    }).sort(function (x, y) { return y.score - x.score || y.cosine - x.cosine || x.index - y.index; })
+      .slice(0, limit || 5);
+  }
+
+
+  // Deterministic 3D force-directed layout inside a sphere of radius R.
+  // Springs pull linked nodes together (shorter and stiffer for higher weight), all nodes repel,
+  // clustered nodes are drawn toward their type centroid, and every position is clamped inside the sphere.
+  function layout(N, links, typeOf, clustered, R, seed) {
+    var a = seed >>> 0;
+    function rnd() { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+    var pos = [], i, j, k;
+    for (i = 0; i < N; i++) {
+      var u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = R * 0.5 * Math.cbrt(rnd()), q = Math.sqrt(1 - u * u);
+      pos.push([r * q * Math.cos(th), r * u, r * q * Math.sin(th)]);
+    }
+    var spacing = 1.6 * R / Math.cbrt(Math.max(N, 2)), REP = 0.4 * spacing * spacing, STEPS = 600;
+    for (var it = 0; it < STEPS; it++) {
+      var alpha = 1 - it / STEPS, d = pos.map(function () { return [0, 0, 0]; });
+      for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) {
+        var dx = pos[i][0] - pos[j][0], dy = pos[i][1] - pos[j][1], dz = pos[i][2] - pos[j][2];
+        var dist = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz), 1), f = REP / (dist * dist) / dist;
+        d[i][0] += dx * f; d[i][1] += dy * f; d[i][2] += dz * f;
+        d[j][0] -= dx * f; d[j][1] -= dy * f; d[j][2] -= dz * f;
+      }
+      links.forEach(function (l) {
+        var s = l.source, t = l.target;
+        var dx = pos[t][0] - pos[s][0], dy = pos[t][1] - pos[s][1], dz = pos[t][2] - pos[s][2];
+        var dist = Math.max(Math.sqrt(dx * dx + dy * dy + dz * dz), 1);
+        var rest = spacing * (0.95 - 0.6 * l.weight), f = (dist - rest) * 0.03 * (0.4 + 2 * l.weight) / dist;
+        d[s][0] += dx * f; d[s][1] += dy * f; d[s][2] += dz * f;
+        d[t][0] -= dx * f; d[t][1] -= dy * f; d[t][2] -= dz * f;
+      });
+      var cen = {}, cnt = {};
+      for (i = 0; i < N; i++) if (clustered[i]) {
+        var ty = typeOf[i]; cen[ty] = cen[ty] || [0, 0, 0]; cnt[ty] = (cnt[ty] || 0) + 1;
+        for (k = 0; k < 3; k++) cen[ty][k] += pos[i][k];
+      }
+      for (i = 0; i < N; i++) {
+        if (clustered[i]) for (k = 0; k < 3; k++) d[i][k] += (cen[typeOf[i]][k] / cnt[typeOf[i]] - pos[i][k]) * 0.03;
+        for (k = 0; k < 3; k++) d[i][k] -= pos[i][k] * 0.006;
+        var len = Math.sqrt(d[i][0] * d[i][0] + d[i][1] * d[i][1] + d[i][2] * d[i][2]) || 1, max = 6 * alpha + 0.05;
+        var sc = len > max ? max / len : 1;
+        for (k = 0; k < 3; k++) pos[i][k] += d[i][k] * sc;
+        var rr = Math.sqrt(pos[i][0] * pos[i][0] + pos[i][1] * pos[i][1] + pos[i][2] * pos[i][2]), lim = R * 0.9;
+        if (rr > lim) for (k = 0; k < 3; k++) pos[i][k] *= lim / rr;
+      }
+    }
+    return pos;
+  }
+
+  // Areas: a level above types. Items (each type, and each unclustered repository) are clustered again at a
+  // looser cutoff, so related types and stray repositories fall into one named region of the sphere.
+  function buildAreas(types, sim, index, strength, cutoff) {
+    var items = [];
+    types.forEach(function (t, ti) {
+      if (t.unclustered) t.members.forEach(function (m) { items.push({ members: [m], type: ti }); });
+      else items.push({ members: t.members.slice().sort(function (a, b) { return strength[b] - strength[a] || a - b; }), type: ti });
+    });
+    var groups = items.map(function (_, i) { return [i]; });
+    function avg(a, b) {
+      var s = 0, n = 0;
+      a.forEach(function (x) { items[x].members.forEach(function (p) { b.forEach(function (y) { items[y].members.forEach(function (q) { s += sim[p][q]; n++; }); }); }); });
+      return s / n;
+    }
+    for (;;) {
+      var best = -1, bi = -1, bj = -1;
+      for (var i = 0; i < groups.length; i++) for (var j = i + 1; j < groups.length; j++) { var v = avg(groups[i], groups[j]); if (v > best) { best = v; bi = i; bj = j; } }
+      if (best < cutoff || bi < 0) break;
+      groups[bi] = groups[bi].concat(groups[bj]); groups.splice(bj, 1);
+    }
+    // Single repositories that joined nothing share one "standalone" area.
+    var loose = [], kept = [];
+    groups.forEach(function (g) { if (g.length === 1 && items[g[0]].members.length === 1) loose.push(g[0]); else kept.push(g); });
+    kept.sort(function (a, b) { return b.length - a.length || a[0] - b[0]; });
+    var areas = kept.map(function (g) { return { items: g }; });
+    if (loose.length) areas.push({ items: loose, loose: true });
+    var areaOfItem = new Array(items.length);
+    areas.forEach(function (a, ai) {
+      a.members = []; a.items.forEach(function (it) { areaOfItem[it] = ai; a.members = a.members.concat(items[it].members); });
+      var score = {};
+      a.members.forEach(function (m) { var v = index.vectors[m]; for (var t in v) { score[t] = score[t] || { sum: 0, n: 0 }; score[t].sum += v[t]; score[t].n++; } });
+      a.terms = Object.keys(score).filter(function (t) { return score[t].n >= 2; })
+        .sort(function (x, y) { return score[y].n - score[x].n || score[y].sum - score[x].sum; }).slice(0, 4);
+    });
+    return { items: items, areas: areas, areaOfItem: areaOfItem };
+  }
+
+  // Structured layout, built on how people perceive groups:
+  //  - every area gets one evenly spaced direction on a sphere (Fibonacci lattice), with empty space between areas,
+  //    and areas that share similarity links are given neighbouring directions (proximity);
+  //  - inside an area, its types and stray repositories sit on a regular ring around the area's centre;
+  //  - the repositories of a type form a regular polygon: pair, triangle, square, ... (symmetry),
+  //    with at most six on a ring so a group can be counted at a glance.
+  function ringPlace(m, spacing) {     // m points: one in the centre if alone, a ring up to six, then centre plus rings of six
+    var out = [], k;
+    if (m === 1) return [[0, 0]];
+    if (m <= 6) {
+      var rho = Math.max(spacing / 2, m * spacing / (2 * Math.PI));
+      for (k = 0; k < m; k++) { var a = k * 2 * Math.PI / m; out.push([rho * Math.sin(a), rho * Math.cos(a)]); }
+      return out;
+    }
+    out.push([0, 0]);
+    for (var ring = 1; out.length < m; ring++) {
+      var per = Math.min(ring * 6, m - out.length);
+      for (k = 0; k < per; k++) { var b = k * 2 * Math.PI / per; out.push([ring * spacing * Math.sin(b), ring * spacing * Math.cos(b)]); }
+    }
+    return out;
+  }
+  function polyRadius(m) { return m === 1 ? 0 : m === 2 ? 12 : m <= 6 ? 11 + 1.6 * m : 24 * Math.ceil((Math.sqrt(12 * (m - 1) + 9) - 3) / 6); }
+  // spread multiplies every distance inside an area (1 = original spacing, 2 = twice as far apart).
+  // gap multiplies the distance between the types (and stray repositories) that share an area.
+  function structuredLayout(N, links, items, areas, areaOfItem, R, spread, gap) {
+    spread = spread || 1; gap = gap || 1;
+    var owner = new Array(N), n = areas.length, i, j;
+    items.forEach(function (it, k) { it.members.forEach(function (m) { owner[m] = areaOfItem[k]; }); });
+    var aff = areas.map(function () { return new Array(n).fill(0); });
+    links.forEach(function (l) { var a = owner[l.source], b = owner[l.target]; if (a !== b) { aff[a][b] += l.weight; aff[b][a] += l.weight; } });
+    var slots = [], GA = Math.PI * (3 - Math.sqrt(5));
+    for (i = 0; i < n; i++) { var y = n === 1 ? 0 : 1 - 2 * (i + 0.5) / n, r = Math.sqrt(1 - y * y); slots.push([r * Math.cos(i * GA), y, r * Math.sin(i * GA)]); }
+    function ang(a, b) { return Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))); }
+    var total = aff.map(function (row) { return row.reduce(function (x, y) { return x + y; }, 0); });
+    var slotOf = new Array(n).fill(-1), used = new Array(n).fill(false), placed = [];
+    for (var step = 0; step < n; step++) {
+      var pick = -1, best = -1;
+      for (i = 0; i < n; i++) if (slotOf[i] < 0) {
+        var pull = 0; placed.forEach(function (p) { pull += aff[i][p]; });
+        var score = pull * 1000 + total[i] * 10 + areas[i].members.length;
+        if (score > best) { best = score; pick = i; }
+      }
+      var slot = -1, cost = Infinity;
+      for (j = 0; j < n; j++) if (!used[j]) {
+        var c = 0; placed.forEach(function (p) { c += aff[pick][p] * ang(slots[j], slots[slotOf[p]]); });
+        if (c < cost - 1e-9) { cost = c; slot = j; }
+      }
+      slotOf[pick] = slot; used[slot] = true; placed.push(pick);
+    }
+    var pos = new Array(N), S = R * 0.78;
+    areas.forEach(function (area, ai) {
+      var d = slots[slotOf[ai]];
+      var up = Math.abs(d[1]) > 0.97 ? [1, 0, 0] : [0, 1, 0], dot = up[0] * d[0] + up[1] * d[1] + up[2] * d[2];
+      var u = [up[0] - dot * d[0], up[1] - dot * d[1], up[2] - dot * d[2]], ul = Math.hypot(u[0], u[1], u[2]);
+      u = [u[0] / ul, u[1] / ul, u[2] / ul];
+      var v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+      var its = area.items.slice().sort(function (a, b) { return items[b].members.length - items[a].members.length || a - b; });
+      var foot = 0; its.forEach(function (k) { foot = Math.max(foot, (polyRadius(items[k].members.length) + 9) * spread); });
+      var centres = ringPlace(its.length, (2 * foot + 8) * gap);
+      // Depth scatter: each group, and each repository in it, sits at its own distance from the sphere's centre,
+      // so an area is a loose 3D cloud and never lines up on one flat plane. Deterministic: the same on every load.
+      function hash(n) { var x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }
+      var ringR = 0; centres.forEach(function (c) { ringR = Math.max(ringR, Math.hypot(c[0], c[1])); });
+      var deep = its.length > 1 ? Math.min(70, 0.6 * ringR + 14 * spread) : 0, shallow = 13 * spread;
+      its.forEach(function (k, idx) {
+        var m = items[k].members.length, local = m === 2 ? [[0, 12 * spread], [0, -12 * spread]] : ringPlace(m, 0).map(function (q) { return q; });
+        if (m > 2 && m <= 6) { var pr = polyRadius(m) * spread; local = items[k].members.map(function (_, q) { var a = q * 2 * Math.PI / m; return [pr * Math.sin(a), pr * Math.cos(a)]; }); }
+        if (m > 6) local = ringPlace(m, 24 * spread);
+        if (m === 1) local = [[0, 0]];
+        items[k].members.forEach(function (node, q) {
+          var x = centres[idx][0] + local[q][0], yy = centres[idx][1] + local[q][1];   // x along v, y along u (up)
+          // Wrap the area onto the sphere's surface, then move each group and repository nearer or farther by its own amount.
+          var z = deep * (hash(ai * 31 + idx * 7 + 1) - 0.5) + (m > 1 ? shallow * (hash(node * 17 + 5) - 0.5) : 0);
+          var qx = d[0] * S + x * v[0] + yy * u[0], qy = d[1] * S + x * v[1] + yy * u[1], qz = d[2] * S + x * v[2] + yy * u[2];
+          var ql = (S + z) / Math.hypot(qx, qy, qz);
+          pos[node] = [qx * ql, qy * ql, qz * ql];
+        });
+      });
+    });
+    return pos;
+  }
+
+  // Full model for the page: nodes with type, position and encodings; links; types.
+  function buildModel(repos, opts) {
+    var index = buildIndex(repos), g = buildGraph(index, opts);
+    var types = labelTypes(cluster(g.sim, opts.cutoff), index);
+    var N = repos.length, typeOf = new Array(N), clustered = new Array(N), i;
+    types.forEach(function (t, ti) { t.members.forEach(function (m) { typeOf[m] = ti; clustered[m] = !t.unclustered; }); });
+    var strength = new Array(N).fill(0);
+    g.links.forEach(function (l) { strength[l.source] += l.weight; strength[l.target] += l.weight; });
+    var built = buildAreas(types, g.sim, index, strength, opts.areaCutoff || 0.07);
+    var pos = opts.layout === 'force' ? layout(N, g.links, typeOf, clustered, opts.R, opts.seed || 7)
+      : structuredLayout(N, g.links, built.items, built.areas, built.areaOfItem, opts.R, opts.spread, opts.gap);
+    strength.fill(0);
+    var neighbours = repos.map(function () { return []; });
+    g.links.forEach(function (l, li) {
+      strength[l.source] += l.weight; strength[l.target] += l.weight;
+      var shared = sharedTerms(index.vectors[l.source], index.vectors[l.target], 3);
+      neighbours[l.source].push({ index: l.target, weight: l.weight, link: li, shared: shared });
+      neighbours[l.target].push({ index: l.source, weight: l.weight, link: li, shared: shared });
+    });
+    neighbours.forEach(function (n) { n.sort(function (x, y) { return y.weight - x.weight; }); });
+    var times = repos.map(function (r) { return Date.parse(r.updated); });
+    var tMin = Math.min.apply(null, times), tMax = Math.max.apply(null, times), sMax = Math.max.apply(null, strength) || 1;
+    var nodes = repos.map(function (r, i) {
+      var p = pos[i], rad = Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+      return { index: i, repo: r, type: typeOf[i], pos: p, strength: strength[i], neighbours: neighbours[i],
+        size: Math.sqrt(strength[i] / sMax), recency: tMax > tMin ? (times[i] - tMin) / (tMax - tMin) : 1,
+        polar: { r: rad / opts.R, theta: rad ? Math.acos(p[1] / rad) * 180 / Math.PI : 0,
+          phi: (Math.atan2(p[2], p[0]) * 180 / Math.PI + 360) % 360 } };
+    });
+    types.forEach(function (t) {
+      var c = [0, 0, 0]; t.members.forEach(function (m) { for (var k = 0; k < 3; k++) c[k] += pos[m][k] / t.members.length; });
+      var far = 0; t.members.forEach(function (m) {
+        far = Math.max(far, Math.hypot(pos[m][0] - c[0], pos[m][1] - c[1], pos[m][2] - c[2])); });
+      t.centroid = c; t.radius = far;
+    });
+    var areas = built.areas.map(function (a) {
+      var c = [0, 0, 0]; a.members.forEach(function (m) { for (var k = 0; k < 3; k++) c[k] += pos[m][k] / a.members.length; });
+      var far = 0; a.members.forEach(function (m) { far = Math.max(far, Math.hypot(pos[m][0] - c[0], pos[m][1] - c[1], pos[m][2] - c[2])); });
+      a.members.forEach(function (m) { nodes[m].area = built.areas.indexOf(a); });
+      return { members: a.members, terms: a.terms, loose: !!a.loose, centroid: c, radius: far + 14 };
+    });
+    return { index: index, nodes: nodes, links: g.links, types: types, areas: areas, R: opts.R, opts: opts };
+  }
+
+  var api = { layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
+    buildGraph: buildGraph, cluster: cluster, labelTypes: labelTypes, search: search };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RepoPipeline = api;
+})(typeof self !== 'undefined' ? self : this);

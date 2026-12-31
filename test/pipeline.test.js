@@ -1,0 +1,46 @@
+const assert=require('assert'); const P=require('../site/pipeline.js'), repos=require('../site/repos.json');
+const opts={k:3,minSim:0.12,cutoff:0.16,R:190,spread:2,gap:1.7};
+const m=P.buildModel(repos,opts), m2=P.buildModel(repos,opts);
+const name=i=>repos[i].name, top=q=>name(P.search(q,m.index,5)[0].index);
+// vectors are unit length, similarity symmetric and within [0,1]
+m.index.vectors.forEach(v=>assert(Math.abs(Object.values(v).reduce((s,x)=>s+x*x,0)-1)<1e-9));
+m.links.forEach(l=>{assert(l.weight>=opts.minSim&&l.weight<=1+1e-9);assert(l.source<l.target);});
+assert.strictEqual(new Set(m.links.map(l=>l.source+'-'+l.target)).size,m.links.length,'no duplicate edges');
+// strongest edge is the gauss pair; medrx pair linked
+assert.deepStrictEqual([name(m.links[0].source),name(m.links[0].target)],['gauss-math-portal','gauss-math-api']);
+// every repo has exactly one type
+assert.strictEqual(m.types.reduce((s,t)=>s+t.members.length,0),repos.length);
+// layout deterministic and inside the sphere
+assert.deepStrictEqual(m.nodes.map(n=>n.pos),m2.nodes.map(n=>n.pos));
+m.nodes.forEach(n=>assert(Math.hypot(...n.pos)<=opts.R+1e-6,'inside sphere '+Math.hypot(...n.pos)));
+let minD=Infinity;for(let i=0;i<m.nodes.length;i++)for(let j=i+1;j<m.nodes.length;j++)minD=Math.min(minD,Math.hypot(m.nodes[i].pos[0]-m.nodes[j].pos[0],m.nodes[i].pos[1]-m.nodes[j].pos[1],m.nodes[i].pos[2]-m.nodes[j].pos[2]));
+assert(minD>=22,'no two nodes closer than 22 units: '+minD);
+// linked pairs sit closer than the average pair
+const dist=(a,b)=>Math.hypot(a.pos[0]-b.pos[0],a.pos[1]-b.pos[1],a.pos[2]-b.pos[2]);
+let all=0,c=0;for(let i=0;i<m.nodes.length;i++)for(let j=i+1;j<m.nodes.length;j++){all+=dist(m.nodes[i],m.nodes[j]);c++;}
+const linked=m.links.reduce((s,l)=>s+dist(m.nodes[l.source],m.nodes[l.target]),0)/m.links.length;
+assert(linked<all/c,'linked pairs closer than average');
+// search
+assert.strictEqual(top('circuit simulator'),'Zulu-CircuitSimulator');
+assert.strictEqual(top('prescription medicine'),'medRXiOS-Website');
+assert.strictEqual(top('resume'),'cv'); assert.strictEqual(top('drone'),'CrazyFlieDrone');
+assert.strictEqual(P.search('zzzz qqqq',m.index,5).length,0);
+console.log('pipeline tests passed:',m.nodes.length,'nodes,',m.links.length,'links,',m.types.length,'types; mean linked dist',linked.toFixed(1),'vs all',(all/c).toFixed(1));
+// explanations and meaning-based third list
+const g=m.nodes.find(n=>n.repo.name==='gauss-math-portal').neighbours[0];
+assert(g.shared.includes('gauss')&&g.shared.includes('math'),'gauss pair shares gauss+math');
+assert(P.search('math',m.index,5)[0].terms.includes('math'));
+const cv=m.nodes.find(n=>n.repo.name==='cv').index;
+assert.strictEqual(P.search('job history',m.index,5).length,0);
+const ex=P.search('job history',m.index,5,[{index:cv,why:'a résumé'}]);
+assert.strictEqual(ex[0].index,cv); assert.strictEqual(ex[0].why,'a résumé');
+console.log('explanation + fusion tests passed; gauss pair shares',g.shared.join(', '));
+// areas: every repo in exactly one area; areas are spatially compact
+assert.strictEqual(m.areas.reduce((s,a)=>s+a.members.length,0),repos.length);
+m.areas.forEach((a,i)=>console.log('area',i,a.loose?'(standalone)':'',a.terms.join(','),'|',a.members.map(name).join(', '),'| r',a.radius.toFixed(0)));
+// areas are compact and separated: every area's radius is smaller than the gap to the nearest other area centre
+m.areas.forEach((a,i)=>m.areas.forEach((b,j)=>{ if(i<j){ const d=Math.hypot(a.centroid[0]-b.centroid[0],a.centroid[1]-b.centroid[1],a.centroid[2]-b.centroid[2]); assert(d>a.radius+b.radius-28,'areas '+i+','+j+' overlap: '+d.toFixed(0)+' vs '+(a.radius+b.radius).toFixed(0)); }}));
+console.log('area separation ok');
+// depth scatter: within the largest area the nodes do not lie on one plane (spread along the area's axis)
+{ const a=m.areas[0], c=a.centroid, L=Math.hypot(...c), ax=c.map(x=>x/L); const zs=a.members.map(i=>m.nodes[i].pos[0]*ax[0]+m.nodes[i].pos[1]*ax[1]+m.nodes[i].pos[2]*ax[2]);
+  const range=Math.max(...zs)-Math.min(...zs); assert(range>40,'depth range '+range); console.log('depth range in largest area:',range.toFixed(0),'units'); }

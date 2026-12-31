@@ -1,0 +1,11 @@
+{
+  "name": "repo-universe-map",
+  "version": "0.1.0",
+  "private": true,
+  "description": "3D map of code repositories: areas, types and repositories laid out in a sphere, with similarity links and search.",
+  "scripts": {
+    "test": "node test/pipeline.test.js",
+    "serve": "python3 -m http.server 8765 --directory site"
+  },
+  "devDependencies": { "three": "0.128.0" }
+}
