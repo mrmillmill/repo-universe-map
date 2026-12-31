@@ -467,7 +467,7 @@
     root.requestAnimationFrame(frame);
 
     return { setView: setView, flyTo: flyTo, reset: reset, overview: overview, zoomBy: zoomBy, whenArrived: whenArrived, setAutoRotate: setAutoRotate,
-      stop: function () { running = false; }, reduceMotion: reduceMotion };
+      stop: function () { running = false; try { renderer.dispose(); renderer.forceContextLoss(); } catch (e) {} }, reduceMotion: reduceMotion };
   }
 
   root.RepoScene = { create: create };

@@ -5,7 +5,11 @@
   "description": "3D map of code repositories: areas, types and repositories laid out in a sphere, with similarity links and search.",
   "scripts": {
     "test": "node test/pipeline.test.js",
-    "serve": "python3 -m http.server 8765 --directory site"
+    "serve": "python3 -m http.server 8765 --directory site",
+    "embed": "node scripts/embed.mjs"
   },
-  "devDependencies": { "three": "0.128.0" }
+  "devDependencies": {
+    "three": "0.128.0",
+    "@huggingface/transformers": "4.3.2"
+  }
 }

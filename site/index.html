@@ -33,15 +33,17 @@ ul,ol{list-style:none;margin:0;padding:0}
 claude-header{display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;flex:none;border-bottom:1px solid var(--line);background:#070b18;
   --claude-color:var(--ink);--claude-background:transparent}
 .brand{font:600 14px var(--display);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
-#count{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+#count{color:var(--muted);font-size:12px;white-space:nowrap}
+#simMode{color:var(--ice);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;opacity:.85}
 .seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;flex:none}
 .seg button{height:26px;padding:0 10px;font-size:12px;color:var(--muted)}
 .seg button[aria-pressed="true"]{background:rgba(150,190,255,.16);color:var(--ink)}
-@media (max-width:760px){#count{display:none}.brand{flex:1}}
+@media (max-width:760px){#count{display:none}.brand{flex:none}}
 </style>
 <claude-header>
   <span class="brand">Repo universe</span>
   <span id="count">Loading repositories</span>
+  <span id="simMode" aria-live="polite"></span>
   <span class="seg" role="group" aria-label="View">
     <button type="button" id="viewMap" aria-pressed="true">Map</button>
     <button type="button" id="viewList" aria-pressed="false">List</button>
@@ -188,7 +190,7 @@ h2{margin:0 0 6px;font:600 11px var(--display);letter-spacing:.14em;text-transfo
         <dt>Nebula</dt><dd>The soft cloud behind a cluster marks one area, in the blend of its types' colours.</dd>
         <dt>Background stars</dt><dd>A fixed reference that shows how far you have rotated. They are not repositories.</dd>
       </dl>
-      <p>Similarity is computed from each repository's name, description, README and language with TF-IDF vectors. Each repository links to its 3 nearest neighbours above 0.12.</p>
+      <p id="simNote"></p>
     </details>
     <details id="findlog" open>
       <summary>Time to find</summary>
@@ -293,6 +295,7 @@ tr.on td{background:rgba(150,190,255,.1)}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="pipeline.js"></script>
+<script src="embedder.js"></script>
 <script src="scene.js"></script>
 <script src="app.js"></script>
 </body>

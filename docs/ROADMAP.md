@@ -3,7 +3,7 @@
 ## Next
 1. **Code knowledge graph.** Parse each repository (files, imports, dependencies) and add structural links
    alongside similarity links, with a toggle for what the links mean. Expose the same graph to coding agents.
-2. **In-browser embedding model.** Replace TF-IDF with a sentence-embedding model run locally through WebGPU
+2. **In-browser embedding model.** *In review (feature/embedding-model).* Replace TF-IDF with a sentence-embedding model run locally through WebGPU
    (for example Transformers.js), for meaning-based similarity and search with no service call.
 
 ## Supporting work

@@ -45,7 +45,19 @@ Rule adopted at the start: every visual element must encode something about the 
 - Zoom buttons, Reset view, Overview, Rotate. Zoomed out, areas show a name and a one-line description.
 - Time-to-find log (first keystroke to opening a repository), per view, stored in the browser.
 
+## Embedding model (feature/embedding-model)
+- Similarity now comes from `all-MiniLM-L6-v2` run in the browser with Transformers.js 4.3.2 (WebAssembly, 8-bit
+  quantised). WebGPU was not needed at this scale and is left for larger sets.
+- Keyword (TF-IDF) vectors are kept: for BM25 search, for term explanations, and as the fallback.
+- Thresholds for embedding similarity are relative (mean + z standard deviations), because cosine values from an
+  embedding model have a non-zero baseline and fixed keyword thresholds would merge everything into one cluster.
+- Link weights are rescaled for drawing; the panel shows the true cosine value.
+- Vectors are looked up in `embeddings.json`, then the browser cache, then computed. Reorganising the map waits
+  until no repository is open, because it moves every node.
+
 ## Not verified
 - Motion smoothness was judged from still frames only.
 - The Claude ranking was tested against a stand-in, not the live service.
 - Voice search was not tested.
+- The embedding feature was tested with a stand-in model that returns bag-of-words vectors. The real model
+  download, its speed, and the quality of its clusters were not verified before the pull request.

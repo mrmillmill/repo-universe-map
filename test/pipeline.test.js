@@ -44,3 +44,24 @@ console.log('area separation ok');
 // depth scatter: within the largest area the nodes do not lie on one plane (spread along the area's axis)
 { const a=m.areas[0], c=a.centroid, L=Math.hypot(...c), ax=c.map(x=>x/L); const zs=a.members.map(i=>m.nodes[i].pos[0]*ax[0]+m.nodes[i].pos[1]*ax[1]+m.nodes[i].pos[2]*ax[2]);
   const range=Math.max(...zs)-Math.min(...zs); assert(range>40,'depth range '+range); console.log('depth range in largest area:',range.toFixed(0),'units'); }
+
+// ---------- dense embeddings ----------
+// Synthetic stand-in for a sentence-embedding model: a fixed random projection of each TF-IDF vector plus a shared
+// component, so unrelated repos still score well above zero, as real embeddings do.
+{ const D=96, vocab=Object.keys(m.index.idf); let sd=42; const rnd=()=>{sd=(sd*1664525+1013904223)>>>0;return sd/4294967296-0.5;};
+  const proj={}; vocab.forEach(t=>proj[t]=Array.from({length:D},rnd)); const shared=Array.from({length:D},rnd);
+  const embed=v=>{const o=shared.map(x=>x*0.55); for(const t in v) if(proj[t]) for(let k=0;k<D;k++) o[k]+=v[t]*proj[t][k]; const n=Math.hypot(...o); return o.map(x=>x/n);};
+  const dense=m.index.vectors.map(embed);
+  const dm=P.buildModel(repos,Object.assign({},opts,{dense}));
+  assert.strictEqual(dm.mode,'meaning'); assert.strictEqual(m.mode,'keywords');
+  const th=P.relativeThresholds(P.denseSim(dense)); assert(th.mean>0.15,'baseline similarity is above zero: '+th.mean.toFixed(2));
+  assert(dm.links.length>=8&&dm.links.length<=3*repos.length,'link count sane: '+dm.links.length);
+  dm.links.forEach(l=>{assert(l.sim>=dm.minSim-1e-9);assert(l.weight>=0.12-1e-9&&l.weight<=0.72+1e-9);});
+  const sizes=dm.types.filter(t=>!t.unclustered).map(t=>t.members.length);
+  assert(sizes.length>=2&&Math.max(...sizes)<=repos.length/2,'types neither one blob nor empty: '+sizes);
+  const gp=repos.findIndex(r=>r.name==='gauss-math-portal'), ga=repos.findIndex(r=>r.name==='gauss-math-api');
+  assert.strictEqual(dm.nodes[gp].type,dm.nodes[ga].type,'gauss pair shares a type under dense similarity');
+  assert.strictEqual(dm.areas.reduce((s,a)=>s+a.members.length,0),repos.length);
+  const hits=P.denseSearch(embed(m.index.vectors[gp]),dense,5); assert.strictEqual(hits[0].index,gp);
+  assert.strictEqual(P.hashText(P.embedText(repos[0])),P.hashText(P.embedText(repos[0]))); assert.notStrictEqual(P.hashText('a'),P.hashText('b'));
+  console.log('dense tests passed:',dm.links.length,'links, type sizes',sizes.join('/'),', baseline',th.mean.toFixed(2),'link threshold',th.minSim.toFixed(2)); }

@@ -101,11 +101,15 @@
   }
 
   // k-nearest-neighbour graph: each node proposes its k most similar nodes; edges below minSim are dropped.
+  // opts.sim (optional): a precomputed similarity matrix, e.g. from dense embeddings. Default: TF-IDF cosine.
   function buildGraph(index, opts) {
-    var k = opts.k, minSim = opts.minSim, N = index.N, sim = [], i, j;
-    for (i = 0; i < N; i++) { sim.push(new Array(N).fill(0)); }
-    for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) {
-      sim[i][j] = sim[j][i] = cosine(index.vectors[i], index.vectors[j]);
+    var k = opts.k, minSim = opts.minSim, N = index.N, sim = opts.sim, i, j;
+    if (!sim) {
+      sim = [];
+      for (i = 0; i < N; i++) { sim.push(new Array(N).fill(0)); }
+      for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) {
+        sim[i][j] = sim[j][i] = cosine(index.vectors[i], index.vectors[j]);
+      }
     }
     var seen = {}, links = [];
     for (i = 0; i < N; i++) {
@@ -114,11 +118,52 @@
       order.sort(function (a, b) { return sim[i][b] - sim[i][a] || a - b; });
       order.slice(0, k).forEach(function (n) {
         var a = Math.min(i, n), b = Math.max(i, n), key = a + '-' + b;
-        if (!seen[key]) { seen[key] = 1; links.push({ source: a, target: b, weight: sim[a][b] }); }
+        if (!seen[key]) { seen[key] = 1; links.push({ source: a, target: b, weight: sim[a][b], sim: sim[a][b] }); }
       });
     }
     links.sort(function (x, y) { return y.weight - x.weight; });
     return { sim: sim, links: links };
+  }
+
+  // ---------- dense embeddings (sentence-embedding model) ----------
+  // The text given to the embedding model for one repository. Shared by the browser and scripts/embed.mjs.
+  function embedText(r) {
+    return [r.words || r.name, r.description, r.readme, r.language ? 'Language: ' + r.language + '.' : '']
+      .filter(Boolean).join('. ').replace(/\s+/g, ' ').trim();
+  }
+  // Short stable hash of a string (FNV-1a, 32-bit), used to detect that a stored vector is out of date.
+  function hashText(t) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16);
+  }
+  function dot(a, b) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+  // Cosine similarity matrix for unit-length dense vectors. Negative values are treated as "unrelated" (0).
+  function denseSim(vectors) {
+    var N = vectors.length, sim = [], i, j;
+    for (i = 0; i < N; i++) sim.push(new Array(N).fill(0));
+    for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) sim[i][j] = sim[j][i] = Math.max(0, dot(vectors[i], vectors[j]));
+    return sim;
+  }
+  // Dense similarities sit on a different scale from TF-IDF ones (unrelated texts still score well above zero),
+  // so thresholds are set relative to the distribution: mean + z standard deviations of all pairwise values.
+  // The z values reproduce where the tuned TF-IDF thresholds (0.12, 0.16, 0.07) sit in the TF-IDF distribution.
+  var Z = { link: 0.69, type: 1.06, area: 0.22 };
+  function relativeThresholds(sim, z) {
+    var v = [], i, j; z = z || Z;
+    for (i = 0; i < sim.length; i++) for (j = i + 1; j < sim.length; j++) v.push(sim[i][j]);
+    var mean = v.reduce(function (a, b) { return a + b; }, 0) / Math.max(1, v.length);
+    var sd = Math.sqrt(v.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / Math.max(1, v.length));
+    return { mean: mean, sd: sd, minSim: mean + z.link * sd, cutoff: mean + z.type * sd, areaCutoff: mean + z.area * sd };
+  }
+  // Rank repositories against a query vector. Keeps results that are clearly above the unrelated baseline.
+  function denseSearch(queryVec, vectors, limit) {
+    var scored = vectors.map(function (v, i) { return { index: i, s: dot(queryVec, v) }; }).sort(function (a, b) { return b.s - a.s || a.index - b.index; });
+    var all = scored.map(function (x) { return x.s; }), mean = all.reduce(function (a, b) { return a + b; }, 0) / Math.max(1, all.length);
+    var sd = Math.sqrt(all.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / Math.max(1, all.length));
+    var floor = Math.max(0.18, mean + 0.75 * sd);
+    return scored.filter(function (x) { return x.s >= floor; }).slice(0, limit || 5)
+      .map(function (x) { return { index: x.index, why: 'similar in meaning (' + x.s.toFixed(2) + ')', score: x.s }; });
   }
 
   // Agglomerative clustering, average linkage, stops when the best merge falls below cutoff.
@@ -362,8 +407,19 @@
   }
 
   // Full model for the page: nodes with type, position and encodings; links; types.
+  // opts.dense (optional): one unit-length embedding vector per repository, in the same order as repos.
+  // With it, similarity, links, types and areas come from meaning; without it, from TF-IDF keywords.
   function buildModel(repos, opts) {
-    var index = buildIndex(repos), g = buildGraph(index, opts);
+    var index = buildIndex(repos), th = null;
+    if (opts.dense) {
+      var dsim = denseSim(opts.dense); th = relativeThresholds(dsim, opts.z);
+      opts = Object.assign({}, opts, { sim: dsim, minSim: th.minSim, cutoff: th.cutoff, areaCutoff: th.areaCutoff });
+    }
+    var g = buildGraph(index, opts);
+    if (th) {   // rescale link weights to the range the drawing code expects; l.sim keeps the true cosine value
+      var top = g.links.reduce(function (m, l) { return Math.max(m, l.sim); }, th.minSim + 1e-6);
+      g.links.forEach(function (l) { l.weight = 0.12 + 0.6 * (l.sim - th.minSim) / (top - th.minSim); });
+    }
     var types = labelTypes(cluster(g.sim, opts.cutoff), index);
     var N = repos.length, typeOf = new Array(N), clustered = new Array(N), i;
     types.forEach(function (t, ti) { t.members.forEach(function (m) { typeOf[m] = ti; clustered[m] = !t.unclustered; }); });
@@ -377,8 +433,8 @@
     g.links.forEach(function (l, li) {
       strength[l.source] += l.weight; strength[l.target] += l.weight;
       var shared = sharedTerms(index.vectors[l.source], index.vectors[l.target], 3);
-      neighbours[l.source].push({ index: l.target, weight: l.weight, link: li, shared: shared });
-      neighbours[l.target].push({ index: l.source, weight: l.weight, link: li, shared: shared });
+      neighbours[l.source].push({ index: l.target, weight: l.weight, sim: l.sim, link: li, shared: shared });
+      neighbours[l.target].push({ index: l.source, weight: l.weight, sim: l.sim, link: li, shared: shared });
     });
     neighbours.forEach(function (n) { n.sort(function (x, y) { return y.weight - x.weight; }); });
     var times = repos.map(function (r) { return Date.parse(r.updated); });
@@ -402,10 +458,11 @@
       a.members.forEach(function (m) { nodes[m].area = built.areas.indexOf(a); });
       return { members: a.members, terms: a.terms, loose: !!a.loose, centroid: c, radius: far + 14 };
     });
-    return { index: index, nodes: nodes, links: g.links, types: types, areas: areas, R: opts.R, opts: opts };
+    return { index: index, nodes: nodes, links: g.links, types: types, areas: areas, R: opts.R, opts: opts,
+      mode: th ? 'meaning' : 'keywords', minSim: opts.minSim, dense: opts.dense || null };
   }
 
-  var api = { layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
+  var api = { embedText: embedText, hashText: hashText, denseSim: denseSim, relativeThresholds: relativeThresholds, denseSearch: denseSearch, layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
     buildGraph: buildGraph, cluster: cluster, labelTypes: labelTypes, search: search };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RepoPipeline = api;
 })(typeof self !== 'undefined' ? self : this);
