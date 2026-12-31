@@ -84,3 +84,21 @@ Rule adopted at the start: every visual element must encode something about the 
 - Voice search was not tested.
 - The embedding feature was tested with a stand-in model that returns bag-of-words vectors. The real model
   download, its speed, and the quality of its clusters were not verified before the pull request.
+
+## Automated ingestion (December 2026)
+
+- **Data refresh is a pull request, not a push.** The workflow commits to `data/refresh` and opens a pull request into
+  `staging`, so refreshed data is reviewed and promoted like code.
+- **Refreshed versus curated fields.** GitHub owns description, language, last push and README; those are overwritten
+  each run. `words` and `classification` are curated and survive a refresh.
+- **Stable order.** Known repositories keep their position in `repos.json`; new ones are appended. Colours and layout
+  therefore do not reshuffle when a repository is added.
+- **README extract, not the README.** At most 600 characters of plain prose (code, images, badges, tables and HTML
+  removed), cut at a sentence or word boundary.
+- **Public repositories only.** The fetch drops anything the API marks private, whatever token is used.
+- **Algorithm tests use frozen fixtures** (`test/fixtures`); `test/data.test.js` checks the live data. A data refresh
+  cannot break an algorithm test, and bad data cannot pass unnoticed.
+- **Embedding failure is not fatal.** If the model cannot be downloaded in the workflow, `embeddings.json` is removed
+  and the browser computes the vectors, as before.
+- **Lockfile.** `package-lock.json` is committed and the workflow installs with `npm ci`.
+
