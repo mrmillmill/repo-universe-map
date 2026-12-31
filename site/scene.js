@@ -5,7 +5,8 @@
 (function (root) {
   'use strict';
 
-  function create(canvas, labelLayer, model, handlers) {
+  // initial (optional): a camera state from cameraState(), so a rebuilt scene opens exactly where the old one was.
+  function create(canvas, labelLayer, model, handlers, initial) {
     var THREE = root.THREE, R = model.R;
     var reduceMotion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
@@ -19,6 +20,10 @@
     var orbit = { theta: HOME.theta, phi: HOME.phi, radius: HOME.radius, target: new THREE.Vector3() };
     var goal = { theta: HOME.theta, phi: HOME.phi, radius: HOME.radius, target: new THREE.Vector3() };
     var autoRotate = !reduceMotion;
+    if (initial) {
+      orbit.theta = goal.theta = initial.theta; orbit.phi = goal.phi = initial.phi; orbit.radius = goal.radius = initial.radius;
+      orbit.target.fromArray(initial.target); goal.target.fromArray(initial.target); autoRotate = !!initial.auto && !reduceMotion;
+    }
     var UP = new THREE.Vector3(0, 1, 0);
 
     function v3(p) { return new THREE.Vector3(p[0], p[1], p[2]); }
@@ -136,7 +141,8 @@
     var links = model.links.map(function (l) {
       var a = v3(model.nodes[l.source].pos), b = v3(model.nodes[l.target].pos), dir = b.clone().sub(a), len = dir.length();
       var ta = model.nodes[l.source].type, tb = model.nodes[l.target].type;
-      var color = new THREE.Color(ta === tb ? model.types[ta].color : '#9db9ea');
+      // Structure links are coloured by strength (heat scale); meaning links by type.
+      var color = new THREE.Color(l.heatColor || (ta === tb ? model.types[ta].color : '#9db9ea'));
       var mesh = new THREE.Mesh(linkGeo, new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.4,
         blending: THREE.AdditiveBlending, depthWrite: false }));
       var rad = 0.2 + 3.2 * l.weight;   // thickness is the similarity cue: a 0.7 link is about four times as thick as a 0.13 link
@@ -144,6 +150,14 @@
       mesh.quaternion.setFromUnitVectors(UP, dir.clone().normalize()); scene.add(mesh);
       return { rad: rad, len: len, mesh: mesh, a: a, b: b, weight: l.weight, source: l.source, target: l.target, active: false, from: l.source, opGoal: 0.4, intra: ta === tb && !model.types[ta].unclustered };
     });
+
+    // In Structure mode every link carries a label saying what the two repositories share.
+    var linkLabels = model.linkMode === 'structure' ? model.links.map(function (l, i) {
+      var el = document.createElement('div'); el.className = 'llabel';
+      el.textContent = (l.shared && l.shared.length ? l.shared.join(' \u00b7 ') : '') + (l.reference ? (l.shared && l.shared.length ? ' \u00b7 ' : '') + 'named in files' : '');
+      labelLayer.appendChild(el);
+      return { el: el, mid: links[i].a.clone().add(links[i].b).multiplyScalar(0.5), link: links[i] };
+    }) : [];
 
     // Particles travel along active links only; speed is proportional to similarity.
     var dotGeo = new THREE.SphereGeometry(1, 8, 6), dots = [];
@@ -441,6 +455,19 @@
         n.tl += (n.want - n.tl) * kFade;
         place(n.el, n.core.position, n.ox, n.oy, n.tl);
       });
+      // Nearest first; a label that would overlap one already placed is left out, so the text stays readable.
+      var placedLL = [];
+      linkLabels.forEach(function (ll) { ll.d = camera.position.distanceTo(ll.mid); });
+      linkLabels.slice().sort(function (x, y) { return x.d - y.d; }).forEach(function (ll) {
+        var sp = ll.link.mesh.visible && zoomOut < 0.5 ? toScreen(ll.mid) : null;
+        var w = ll.el.textContent.length * 7.5 + 22, h = 26;
+        if (sp && placedLL.some(function (q) { return Math.abs(q[0] - sp[0]) < (q[2] + w) / 2 && Math.abs(q[1] - sp[1]) < h; })) sp = null;
+        if (!sp) { ll.el.style.visibility = 'hidden'; return; }
+        placedLL.push([sp[0], sp[1], w]);
+        var far = Math.max(0, Math.min(1, (ll.d - orbit.radius + R * 0.2) / (R * 1.2)));
+        ll.el.style.visibility = ''; ll.el.style.opacity = (ll.link.mesh.material.opacity < 0.1 ? 0.15 : 1 - 0.75 * far).toFixed(2);
+        ll.el.style.transform = 'translate3d(' + sp[0].toFixed(1) + 'px,' + sp[1].toFixed(1) + 'px,0) translate(-50%,-50%)';
+      });
       var starK = 0.45 + 0.55 * ramp(orbit.radius, R * 1.2, R * 3.5);
       starMats.forEach(function (m) { m.opacity = m.userData.base * starK; });
       areas.forEach(function (a) {
@@ -473,7 +500,8 @@
     }
     root.requestAnimationFrame(frame);
 
-    return { setView: setView, flyTo: flyTo, reset: reset, overview: overview, zoomBy: zoomBy, whenArrived: whenArrived, setAutoRotate: setAutoRotate,
+    return { cameraState: function () { return { theta: orbit.theta, phi: orbit.phi, radius: orbit.radius, target: orbit.target.toArray(), auto: autoRotate }; },
+      setView: setView, flyTo: flyTo, reset: reset, overview: overview, zoomBy: zoomBy, whenArrived: whenArrived, setAutoRotate: setAutoRotate,
       stop: function () { running = false; try { renderer.dispose(); renderer.forceContextLoss(); } catch (e) {} }, reduceMotion: reduceMotion };
   }
 

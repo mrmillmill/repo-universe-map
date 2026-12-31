@@ -69,6 +69,15 @@ Rule adopted at the start: every visual element must encode something about the 
 - Vectors are looked up in `embeddings.json`, then the browser cache, then computed. Reorganising the map waits
   until no repository is open, because it moves every node.
 
+## Knowledge graph, phase 1 (feature/knowledge-graph)
+- A scanner reads local clones and records, per repository: file count, languages, dependencies (npm, RubyGems,
+  Python and Swift imports), external services, deployment targets, and mentions of other repositories.
+- Structural links use those facts with inverse-frequency weighting. Generic formats (HTML, CSS, Markdown) are
+  excluded after the first run linked every web page to every other one.
+- Cross-references need a whole-word match on a name longer than five characters, after "Story" matched "history".
+- Links are a second link set over the same layout, switched in the page. Layout still comes from meaning.
+- Scope is deliberately whole-repository. A graph of files, functions and calls inside each repository is phase 2.
+
 ## Not verified
 - Motion smoothness was judged from still frames only.
 - The Claude ranking was tested against a stand-in, not the live service.

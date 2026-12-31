@@ -76,3 +76,40 @@ console.log('area separation ok');
     assert(mn>=50,'large groups keep their spacing: '+mn.toFixed(1)); bm.nodes.forEach(n=>assert(Math.hypot(...n.pos)<=bm.R+1e-6));
     console.log('large-group spacing ok: min distance',mn.toFixed(0),'units, type sizes',bm.types.map(t=>t.members.length).join('/'),', sphere R',bm.R.toFixed(0)); }
   console.log('dense tests passed:',dm.links.length,'links, type sizes',sizes.join('/'),', baseline',th.mean.toFixed(2),'link threshold',th.minSim.toFixed(2)); }
+
+// ---------- knowledge graph: structural links ----------
+{ const S=require('../site/structure.json').repos;
+  const sm=P.buildModel(repos,Object.assign({},opts,{structure:S}));
+  const sl=sm.linkSets.structure.links, pair=(a,b)=>sl.find(l=>[name(l.source),name(l.target)].sort().join()===[a,b].sort().join());
+  assert(pair('CrazyFlieDrone','ChatGpt-API').shared.includes('Python'),'the two Python repos are linked by Python');
+  assert(pair('memory-bank-API','Zulu-CircuitSimulator').shared.includes('express'),'express links the two Node servers');
+  assert(pair('blockchain-explorer-simulator','memory-bank-API').shared.includes('Vercel'));
+  assert(!pair('precalculus-simulator','cv'),'HTML alone does not link two repositories');
+  sl.forEach(l=>assert(l.shared.length>0||l.reference,'every structural link has a stated reason'));
+  // switching link sets keeps positions and types, changes links and neighbours
+  const before=sm.nodes.map(n=>n.pos.join()), types=sm.nodes.map(n=>n.type);
+  P.useLinks(sm,'structure'); assert.strictEqual(sm.linkMode,'structure'); assert.strictEqual(sm.links,sl);
+  assert.deepStrictEqual(sm.nodes.map(n=>n.pos.join()),before); assert.deepStrictEqual(sm.nodes.map(n=>n.type),types);
+  sm.nodes.forEach(n=>n.neighbours.forEach(nb=>assert(sm.links[nb.link].source===n.index||sm.links[nb.link].target===n.index)));
+  P.useLinks(sm,'meaning'); assert.strictEqual(sm.linkMode,'meaning');
+  assert.strictEqual(P.useLinks(P.buildModel(repos,opts),'structure').linkMode,'meaning','no structure data: stays on meaning');
+  // a cross-reference creates a link even with no shared technology
+  const S2=JSON.parse(JSON.stringify(S)); S2['mrmillmill/Story'].references=['mrmillmill/cv'];
+  const rl=P.buildStructureLinks(repos,S2,opts).find(l=>l.reference); assert(rl&&rl.sim>=0.8,'reference link present');
+  // single-kind comparisons: every pair sharing that kind is linked, and nothing else
+  const fl=id=>sm.linkSets['structure:'+id].links, js=repos.map((r,i)=>i).filter(i=>S[repos[i].id]&&S[repos[i].id].languages.JavaScript);
+  assert.strictEqual(fl('language').filter(l=>l.shared.includes('JavaScript')).length, js.length*(js.length-1)/2, 'every JavaScript pair is linked');
+  fl('language').forEach(l=>assert(l.shared.length&&l.shared.every(t=>S[repos[l.source].id].languages[t]&&S[repos[l.target].id].languages[t]),'language links share a language'));
+  fl('deploy').forEach(l=>assert(l.shared.every(t=>S[repos[l.source].id].deploy.includes(t))));
+  assert(pair('blockchain-explorer-simulator','precalculus-simulator'),'inline JavaScript links the single-page simulators');
+  P.useLinks(sm,'structure:language'); assert.strictEqual(sm.linkMode,'structure'); assert.strictEqual(sm.linkFacet,'language'); assert.strictEqual(sm.links,fl('language'));
+  P.useLinks(sm,'structure'); assert.strictEqual(sm.linkFacet,null);
+  // heat: relative to the weakest and strongest link of the set; lightness rises along the scale
+  const lum=h=>0.2126*parseInt(h.substr(1,2),16)+0.7152*parseInt(h.substr(3,2),16)+0.0722*parseInt(h.substr(5,2),16);
+  for(let t=0.05;t<=1.0001;t+=0.05) assert(lum(P.heatColor(t))>lum(P.heatColor(t-0.05)),'heat scale gets lighter at '+t.toFixed(2));
+  const hs=sl.map(l=>l.heat); assert.strictEqual(Math.max(...hs),1); assert.strictEqual(Math.min(...hs),0);
+  sl.forEach(a=>sl.forEach(b=>{ if(a.sim>b.sim) assert(a.heat>b.heat,'stronger link is hotter'); }));
+  assert.strictEqual(P.applyHeat([{sim:0.4},{sim:0.4}])[0].heat,1,'equal links all take the top colour');
+  assert(!sm.linkSets.meaning.links[0].heatColor,'meaning links keep type colours');
+  console.log('facet tests passed:',sm.facets.map(f=>f.label+' '+fl(f.id).length).join(', '));
+  console.log('structure tests passed:',sl.length,'links:',sl.map(l=>name(l.source)+'~'+name(l.target)+' ['+l.shared.join(', ')+']').join('; ')); }

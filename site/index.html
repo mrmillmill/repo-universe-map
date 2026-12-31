@@ -70,12 +70,28 @@ main{position:relative;flex:1;min-height:0;background:radial-gradient(ellipse 45
 body[data-view="list"] #stage,body[data-view="list"] #labels,body[data-view="list"] .mapbar{display:none}
 .mapbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:1}
 #hint{margin:0;font-size:12px;color:var(--muted);text-shadow:0 0 6px #000;white-space:nowrap}
+#linkNote{margin:0;max-width:min(92vw,720px);text-align:center;font-size:12.5px;color:var(--ink);text-shadow:0 0 6px #000,0 0 2px #000}
+.llabel{position:absolute;left:0;top:0;white-space:nowrap;padding:2px 8px;border:1px solid var(--line);border-radius:10px;background:rgba(8,12,26,.85);font:500 12px var(--body);font-size:calc(12px * min(var(--lz,1), 1.6));color:var(--ice);will-change:transform}
 .controls{display:flex;gap:8px;align-items:center}
 .controls button{height:34px;padding:0 14px;border:1px solid var(--line);border-radius:17px;background:var(--panel);font-size:13px;color:var(--ink);white-space:nowrap}
 .controls button:hover{background:rgba(150,190,255,.16)}
 .zoom{display:flex;border:1px solid var(--line);border-radius:17px;overflow:hidden;background:var(--panel)}
 .zoom button{width:44px;padding:0;border:0;border-radius:0;background:none;font:500 20px/1 var(--body)}
 .zoom button+button{border-left:1px solid var(--line)}
+#facetBar{display:flex;align-items:center;gap:6px;justify-content:center;max-width:94vw}
+#facetBar[hidden]{display:none}
+#heatKey{margin:0;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);text-shadow:0 0 6px #000}
+#heatKey[hidden]{display:none}
+#heatRamp{width:150px;height:8px;border-radius:4px;border:1px solid var(--line)}
+@media (min-width:760px){#facetChips{flex-wrap:nowrap!important}#facetBar button{white-space:nowrap}}
+#facetChips{flex:0 1 auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+#facetBar button{min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:16px;background:var(--panel);font:13px var(--body);color:var(--muted)}
+#facetBar button[aria-pressed="true"]{background:rgba(150,190,255,.18);color:var(--ink);border-color:var(--ice)}
+#facetBar button:disabled{opacity:.4;cursor:default}
+#facetPrev,#facetNext{flex:none;width:32px;padding:0!important;font-size:18px!important;color:var(--ink)!important}
+.zoom.links button{width:auto;padding:0 14px;font:13px var(--body);color:var(--muted)}
+.zoom.links button[aria-pressed="true"]{background:rgba(150,190,255,.18);color:var(--ink)}
+.controls{flex-wrap:wrap;justify-content:center}
 /* With the details panel open, the scene steps back so the information is the brightest thing on screen. */
 #veil{position:absolute;inset:0;background:var(--void);opacity:0;pointer-events:none;transition:opacity .6s ease}
 #labels{transition:opacity .6s ease}
@@ -90,6 +106,13 @@ body.reading #labels{opacity:.75}
   <p id="mapNote" hidden>This browser could not start the 3D view, so the list is shown instead.</p>
   <div class="mapbar">
     <p id="hint">Drag to rotate. Scroll or use + and &minus; to zoom. Select a node to open it.</p>
+    <p id="linkNote" aria-live="polite" hidden></p>
+    <p id="heatKey" hidden><span>Weaker link</span><span id="heatRamp" role="img" aria-label="Line colour runs from indigo for the weakest link to pale yellow for the strongest"></span><span>Stronger link</span></p>
+    <div id="facetBar" role="group" aria-label="Kind of structure to compare" hidden>
+      <button type="button" id="facetPrev" aria-label="Previous comparison" title="Previous comparison">&lsaquo;</button>
+      <span id="facetChips"></span>
+      <button type="button" id="facetNext" aria-label="Next comparison" title="Next comparison">&rsaquo;</button>
+    </div>
     <div class="controls" role="group" aria-label="Map controls">
       <span class="zoom">
         <button type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out">&minus;</button>
@@ -98,6 +121,10 @@ body.reading #labels{opacity:.75}
       <button type="button" id="home" title="Back to the full sphere">Reset view</button>
       <button type="button" id="typesOnly" title="Zoom out to see the areas and their descriptions">Overview</button>
       <button type="button" id="rotate" aria-pressed="true">Pause rotation</button>
+      <span class="zoom links" id="linkSeg" role="group" aria-label="What the links show" hidden>
+        <button type="button" id="linksMeaning" aria-pressed="true" title="Links join repositories with similar purpose">Meaning</button>
+        <button type="button" id="linksStructure" aria-pressed="false" title="Links join repositories that share a language, dependency, service or deployment target, or name each other">Structure</button>
+      </span>
     </div>
   </div>
 
@@ -183,7 +210,8 @@ h2{margin:0 0 6px;font:600 11px var(--display);letter-spacing:.14em;text-transfo
         <dt>Size</dt><dd>Total similarity to linked repositories.</dd>
         <dt>Glow and dust</dt><dd>How recently the repository was updated. A stronger halo and more star dust mean more recent.</dd>
         <dt>Sharpness</dt><dd>Depth. Labels are readable only at the front. Farther back they become a blur of the type colour, and the far side is darker. Point at a node to read its label.</dd>
-        <dt>Line thickness</dt><dd>Cosine similarity of the two repositories.</dd>
+        <dt>Links</dt><dd>Two kinds, chosen with the Meaning and Structure buttons. Meaning joins repositories with a similar purpose. Structure joins repositories that share a programming language, dependency, service or deployment target, or that name each other in their files.</dd>
+        <dt>Line thickness</dt><dd>Strength of the link: cosine similarity for Meaning, share of common technology for Structure.</dd>
         <dt>Moving dots</dt><dd>Links of the current selection or search results. Faster means more similar. Close up they are small and slow, and a few tiny points circle the selected node.</dd>
         <dt>Rings</dt><dd>Boundary of the sphere that holds the layout.</dd>
         <dt>Zoom level</dt><dd>Zoomed far out, repositories read as star clusters. Each cluster is an area, a group of related types, labelled with a name and a short description. Select an area to zoom into it.</dd>
@@ -250,12 +278,12 @@ h2{margin:0 0 6px;font:600 11px var(--display);letter-spacing:.14em;text-transfo
       <dt>Domain</dt><dd id="dDomain"></dd>
       <dt>Platform</dt><dd id="dPlatform"></dd>
       <dt>Area</dt><dd id="dArea"></dd>
-      <dt>Language</dt><dd id="dLang"></dd>
+      <dt>Built with</dt><dd id="dLang"></dd>
       <dt>Updated</dt><dd id="dUpdated"></dd>
       <dt title="Spherical coordinates of this node in the layout. They change when the data changes, so the repository ID stays the identifier.">Position</dt><dd id="dPos"></dd>
     </dl>
     <a id="dLink" href="https://github.com/" target="_blank" rel="noopener">Open on GitHub</a>
-    <h2>Most similar</h2>
+    <h2 id="dNearTitle">Most similar</h2>
     <ul id="dNear"></ul>
     <p id="dNone" hidden></p>
     </div>

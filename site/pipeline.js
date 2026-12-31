@@ -435,6 +435,95 @@
     return pos;
   }
 
+  // ---------- knowledge graph: structural links ----------
+  // Features of one repository from site/structure.json: the things two repositories can have in common structurally.
+  // Documentation formats are not counted as shared technology.
+  var GENERIC_FORMATS = ['Markdown', 'Plain text', 'HTML', 'CSS', 'Interface Builder'];
+  // The kinds of structural comparison, in the order the page steps through them.
+  var FACETS = [
+    { id: 'language', label: 'Languages', one: 'a programming language' },
+    { id: 'dependency', label: 'Dependencies', one: 'a dependency (a library the code installs)' },
+    { id: 'service', label: 'Services', one: 'an external service the code calls' },
+    { id: 'deploy', label: 'Deployment', one: 'a deployment target' },
+    { id: 'reference', label: 'Named in files', one: '' }
+  ];
+  // facet (optional): keep only features of that kind.
+  function structureFeatures(s, facet) {
+    var f = [];
+    if (!s) return f;
+    // Markup and documentation formats are too common to mean anything: nearly every web project has HTML and CSS.
+    if (!facet || facet === 'language') Object.keys(s.languages || {}).forEach(function (l) { if (GENERIC_FORMATS.indexOf(l) < 0) f.push(l); });
+    if (!facet || facet === 'dependency') (s.dependencies || []).forEach(function (d) { f.push(d.replace(/^[a-z]+:/, '')); });
+    if (!facet || facet === 'service') (s.services || []).forEach(function (h) { f.push(h); });
+    if (!facet || facet === 'deploy') (s.deploy || []).forEach(function (d) { f.push(d); });
+    return f;
+  }
+  // Structural links: two repositories are linked when they share technology (weighted so that rare shared items
+  // count for more than common ones) or when one names the other in its files. Same shape as similarity links.
+  // facet (optional): compare one kind of feature only. A single-kind view shows every pair that shares
+  // something of that kind (no strongest-three limit), so the absence of a line means nothing is shared.
+  function buildStructureLinks(repos, structure, opts, facet) {
+    var N = repos.length, feats = repos.map(function (r) { return structureFeatures(structure[r.id], facet); }), df = {}, i, j;
+    feats.forEach(function (f) { f.forEach(function (t) { df[t] = (df[t] || 0) + 1; }); });
+    function idf(t) { return Math.log((N + 1) / (df[t] + 1)) + 1; }
+    var norm = feats.map(function (f) { return Math.sqrt(f.reduce(function (s, t) { return s + idf(t) * idf(t); }, 0)); });
+    var idOf = {}; repos.forEach(function (r, k) { idOf[r.id] = k; });
+    var refs = {};
+    if (!facet || facet === 'reference') repos.forEach(function (r, k) { ((structure[r.id] || {}).references || []).forEach(function (id) { if (idOf[id] !== undefined) refs[Math.min(k, idOf[id]) + '-' + Math.max(k, idOf[id])] = true; }); });
+    var score = [], shared = {};
+    for (i = 0; i < N; i++) score.push(new Array(N).fill(0));
+    for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) {
+      var common = feats[i].filter(function (t) { return feats[j].indexOf(t) >= 0; });
+      var s = norm[i] && norm[j] ? common.reduce(function (a, t) { return a + idf(t) * idf(t); }, 0) / (norm[i] * norm[j]) : 0;
+      var isRef = !!refs[i + '-' + j]; if (isRef) s = Math.max(s, 0.8);
+      score[i][j] = score[j][i] = s;
+      shared[i + '-' + j] = { terms: common.sort(function (a, b) { return idf(b) - idf(a) || (a < b ? -1 : 1); }).slice(0, 3), reference: isRef };
+    }
+    var g = buildGraph({ N: N }, facet ? { k: N, minSim: 1e-9, sim: score } : { k: opts.k, minSim: opts.minStructure || 0.2, sim: score });
+    g.links.forEach(function (l) { var x = shared[l.source + '-' + l.target]; l.shared = x.terms; l.reference = x.reference; });
+    return applyHeat(g.links);
+  }
+  // Heat scale for structure links, weakest to strongest. Lightness rises at every stop, so the order still
+  // reads without colour vision; line thickness carries the same value.
+  var HEAT = ['#4B46C8', '#B13FB0', '#FF5E4D', '#FFB020', '#FFF3B0'];
+  function heatColor(t) {
+    t = Math.max(0, Math.min(1, t)) * (HEAT.length - 1);
+    var i = Math.min(HEAT.length - 2, Math.floor(t)), f = t - i, c = '#';
+    for (var k = 1; k < 7; k += 2) { var a = parseInt(HEAT[i].substr(k, 2), 16), b = parseInt(HEAT[i + 1].substr(k, 2), 16); c += ('0' + Math.round(a + (b - a) * f).toString(16)).slice(-2); }
+    return c;
+  }
+  // Gives each link heat (0 to 1) relative to the weakest and strongest link in the same set, and its colour.
+  function applyHeat(links) {
+    var lo = Infinity, hi = -Infinity;
+    links.forEach(function (l) { lo = Math.min(lo, l.sim); hi = Math.max(hi, l.sim); });
+    links.forEach(function (l) { l.heat = hi - lo > 1e-9 ? (l.sim - lo) / (hi - lo) : 1; l.heatColor = heatColor(l.heat); });
+    return links;
+  }
+  // Per-node neighbour lists and strengths for a set of links.
+  function neighbourSets(N, links, sharedOf) {
+    var nb = [], strength = new Array(N).fill(0), i;
+    for (i = 0; i < N; i++) nb.push([]);
+    links.forEach(function (l, li) {
+      strength[l.source] += l.weight; strength[l.target] += l.weight;
+      var sh = sharedOf(l);
+      nb[l.source].push({ index: l.target, weight: l.weight, sim: l.sim, link: li, shared: sh, reference: !!l.reference });
+      nb[l.target].push({ index: l.source, weight: l.weight, sim: l.sim, link: li, shared: sh, reference: !!l.reference });
+    });
+    nb.forEach(function (n) { n.sort(function (x, y) { return y.weight - x.weight; }); });
+    return { neighbours: nb, strength: strength };
+  }
+  // Switches which relationship the map's links show: 'meaning' (similarity) or 'structure' (shared technology and
+  // cross-references). Positions, sizes, types and areas do not change; links and neighbours do.
+  function useLinks(model, mode) {
+    // mode: 'meaning', 'structure' (all kinds combined) or 'structure:<facet id>' (one kind of comparison).
+    var set = model.linkSets[mode] || model.linkSets.meaning, parts = (model.linkSets[mode] ? mode : 'meaning').split(':');
+    model.linkMode = parts[0]; model.linkFacet = parts[1] || null;
+    model.links = set.links;
+    // Node size is left alone, so that switching changes the lines and nothing else.
+    model.nodes.forEach(function (n, i) { n.neighbours = set.neighbours[i]; n.strength = set.strength[i]; });
+    return model;
+  }
+
   // Full model for the page: nodes with type, position and encodings; links; types.
   // opts.dense (optional): one unit-length embedding vector per repository, in the same order as repos.
   // With it, similarity, links, types and areas come from meaning; without it, from TF-IDF keywords.
@@ -488,11 +577,22 @@
       a.members.forEach(function (m) { nodes[m].area = built.areas.indexOf(a); });
       return { members: a.members, terms: a.terms, loose: !!a.loose, centroid: c, radius: far + 14 };
     });
+    var meaningSet = neighbourSets(N, g.links, function (l) { return sharedTerms(index.vectors[l.source], index.vectors[l.target], 3); });
+    var linkSets = { meaning: { links: g.links, neighbours: meaningSet.neighbours, strength: meaningSet.strength } };
+    if (opts.structure) {
+      var sl = buildStructureLinks(repos, opts.structure, opts), st = neighbourSets(N, sl, function (l) { return l.shared; });
+      linkSets.structure = { links: sl, neighbours: st.neighbours, strength: st.strength };
+      FACETS.forEach(function (f) {
+        var fl = buildStructureLinks(repos, opts.structure, opts, f.id), fs = neighbourSets(N, fl, function (l) { return l.shared; });
+        linkSets['structure:' + f.id] = { links: fl, neighbours: fs.neighbours, strength: fs.strength };
+      });
+      nodes.forEach(function (n) { n.structure = opts.structure[n.repo.id] || null; });
+    }
     return { index: index, nodes: nodes, links: g.links, types: types, areas: areas, R: opts.R, opts: opts,
-      mode: th ? 'meaning' : 'keywords', minSim: opts.minSim, dense: opts.dense || null };
+      mode: th ? 'meaning' : 'keywords', minSim: opts.minSim, dense: opts.dense || null, linkSets: linkSets, linkMode: 'meaning', linkFacet: null, facets: FACETS, heatStops: HEAT };
   }
 
-  var api = { embedText: embedText, hashText: hashText, denseSim: denseSim, relativeThresholds: relativeThresholds, denseSearch: denseSearch, layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
+  var api = { heatColor: heatColor, applyHeat: applyHeat, structureFeatures: structureFeatures, buildStructureLinks: buildStructureLinks, useLinks: useLinks, embedText: embedText, hashText: hashText, denseSim: denseSim, relativeThresholds: relativeThresholds, denseSearch: denseSearch, layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
     buildGraph: buildGraph, cluster: cluster, labelTypes: labelTypes, search: search };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RepoPipeline = api;
 })(typeof self !== 'undefined' ? self : this);
