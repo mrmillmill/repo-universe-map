@@ -130,3 +130,9 @@ If the model cannot load (offline, or a host that blocks the download), everythi
   For these 17 small, independent repositories they yield only four links.
 - Voice search uses the browser's speech recognition where available. The Claude ranking exists only inside claude.ai.
 - Area and type names are generated from shared terms and can read mechanically.
+
+## Small screens
+
+The bottom panel (captions, colour key, comparison buttons and map controls) collapses to a single "Controls" button.
+On screens up to 760 px wide it starts collapsed so the map is clear; on wider screens it starts open. The last choice
+is remembered in the browser. While collapsed in Structure mode, the button names the comparison in use.
