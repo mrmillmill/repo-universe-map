@@ -100,7 +100,7 @@ body.bar-closed #barBody{display:none}
 .barpill:hover{color:var(--ink)}
 .barpill svg{transition:transform .2s ease}
 body.bar-closed .barpill svg{transform:rotate(180deg)}
-@media (max-width:760px){.mapbar{left:8px;right:8px;bottom:8px;transform:none;max-width:none}#barBody{width:100%;box-sizing:border-box}#facetBar{width:100%}#facetChips{flex:1 1 0;min-width:0;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}#facetChips::-webkit-scrollbar{display:none}#facetBar button{white-space:nowrap;flex:none}#heatKey span{white-space:nowrap}#barBody{padding:10px 8px;border:1px solid var(--line);border-radius:14px;background:rgba(8,12,26,.9)}#linkNote{font-size:12px}.barpill{min-height:36px}}
+@media (max-width:760px){.mapbar{left:8px;right:8px;bottom:8px;transform:none;max-width:none}#barBody{width:100%;box-sizing:border-box}#facetBar{width:100%}#facetChips{flex:1 1 0;min-width:0;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}#facetChips::-webkit-scrollbar{display:none}#facetBar button{white-space:nowrap;flex:none}#heatKey span{white-space:nowrap}#barBody{padding:10px 8px;border:1px solid var(--line);border-radius:14px;background:#0a0f20}#linkNote{font-size:12px}.barpill{min-height:36px}}
 /* With the details panel open, the scene steps back so the information is the brightest thing on screen. */
 #veil{position:absolute;inset:0;background:var(--void);opacity:0;pointer-events:none;transition:opacity .6s ease}
 #labels{transition:opacity .6s ease}
@@ -278,7 +278,7 @@ h2{margin:0 0 6px;font:600 11px var(--display);letter-spacing:.14em;text-transfo
 .bar{height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
 .fill{display:block;height:100%;border-radius:3px}
 #dNone{margin:0;color:var(--muted);font-size:13px}
-@media (max-width:760px){#detail{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:44%}#hint,#rotate{display:none}body.detail .mapbar{display:none}.controls button{padding:0 10px}}
+@media (max-width:760px){#detail{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:44%}#hint{display:none}body.detail .mapbar{display:none}.controls button{padding:0 10px}}
 </style>
   <aside class="panel" id="detail" hidden aria-label="Repository details">
     <svg class="frame" aria-hidden="true"><rect x="0.5" y="0.5" width="100%" height="100%" rx="10" pathLength="1"/></svg>
