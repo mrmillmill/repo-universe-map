@@ -80,6 +80,9 @@ body[data-view="list"] #stage,body[data-view="list"] #labels,body[data-view="lis
 .zoom button+button{border-left:1px solid var(--line)}
 #facetBar{display:flex;align-items:center;gap:6px;justify-content:center;max-width:94vw}
 #facetBar[hidden]{display:none}
+#heatKey{margin:0;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);text-shadow:0 0 6px #000}
+#heatKey[hidden]{display:none}
+#heatRamp{width:150px;height:8px;border-radius:4px;border:1px solid var(--line)}
 @media (min-width:760px){#facetChips{flex-wrap:nowrap!important}#facetBar button{white-space:nowrap}}
 #facetChips{flex:0 1 auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
 #facetBar button{min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:16px;background:var(--panel);font:13px var(--body);color:var(--muted)}
@@ -104,6 +107,7 @@ body.reading #labels{opacity:.75}
   <div class="mapbar">
     <p id="hint">Drag to rotate. Scroll or use + and &minus; to zoom. Select a node to open it.</p>
     <p id="linkNote" aria-live="polite" hidden></p>
+    <p id="heatKey" hidden><span>Weaker link</span><span id="heatRamp" role="img" aria-label="Line colour runs from indigo for the weakest link to pale yellow for the strongest"></span><span>Stronger link</span></p>
     <div id="facetBar" role="group" aria-label="Kind of structure to compare" hidden>
       <button type="button" id="facetPrev" aria-label="Previous comparison" title="Previous comparison">&lsaquo;</button>
       <span id="facetChips"></span>

@@ -94,7 +94,8 @@
   }
   function renderFacets() {
     var bar = $('facetBar'), on = state.linkMode === 'structure' && !!model.linkSets.structure && state.view === 'map';
-    bar.hidden = !on; if (!on) return;
+    bar.hidden = !on; $('heatKey').hidden = !on || !heatVaries(); if (!on) return;
+    $('heatRamp').style.background = 'linear-gradient(90deg,' + model.heatStops.join(',') + ')';
     var chips = $('facetChips'); chips.textContent = '';
     facetList().forEach(function (f) {
       var count = model.linkSets[f.id ? 'structure:' + f.id : 'structure'].links.length, b = el('button'); b.type = 'button';
@@ -105,17 +106,19 @@
       chips.appendChild(b);
     });
   }
+  function heatVaries() { return model.links.some(function (l) { return l.heat !== model.links[0].heat; }); }
   function linkCaption() {
     var n = model.links.length, links = n + (n === 1 ? ' link. ' : ' links. ');
     if (state.linkMode !== 'structure') return 'Meaning: ' + links + 'A line joins two repositories with a similar purpose. Thicker means more similar.';
     var f = (model.facets || []).find(function (x) { return x.id === state.facet; });
-    if (!f) return 'Structure, all kinds: ' + links + 'Each repository keeps its three strongest links across languages, dependencies, services, deployment and mentions. The label on a line says what is shared.';
-    if (f.id === 'reference') return 'Named in files: ' + links + 'A line joins two repositories when the files of one mention the other by name.';
+    var heat = n < 2 ? '' : heatVaries() ? ' Colour and thickness show strength.' : ' These links are all equally strong, so they share one colour.';
+    if (!f) return 'Structure, all kinds: ' + links + 'Each repository keeps its three strongest links across languages, dependencies, services, deployment and mentions. The label on a line says what is shared.' + heat;
+    if (f.id === 'reference') return 'Named in files: ' + links + 'A line joins two repositories when the files of one mention the other by name.' + heat;
     // What is shared, and by how many repositories: "JavaScript (6 repositories), Python (2)".
     var who = {}; model.links.forEach(function (l) { l.shared.forEach(function (t) { (who[t] = who[t] || {})[l.source] = 1; who[t][l.target] = 1; }); });
     var tally = Object.keys(who).map(function (t) { return [t, Object.keys(who[t]).length]; }).sort(function (x, y) { return y[1] - x[1]; })
       .slice(0, 5).map(function (x, i) { return x[0] + ' (' + x[1] + (i ? ')' : ' repositories)'); }).join(', ');
-    return f.label + ': ' + links + 'A line joins every pair of repositories that share ' + f.one + '. No line means nothing of this kind is shared.' + (tally ? ' Shared: ' + tally + '.' : '');
+    return f.label + ': ' + links + 'A line joins every pair of repositories that share ' + f.one + '. No line means nothing of this kind is shared.' + (tally ? ' Shared: ' + tally + '.' : '') + heat;
   }
 
   // ---------- embeddings ----------

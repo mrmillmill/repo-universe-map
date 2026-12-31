@@ -141,7 +141,8 @@
     var links = model.links.map(function (l) {
       var a = v3(model.nodes[l.source].pos), b = v3(model.nodes[l.target].pos), dir = b.clone().sub(a), len = dir.length();
       var ta = model.nodes[l.source].type, tb = model.nodes[l.target].type;
-      var color = new THREE.Color(ta === tb ? model.types[ta].color : '#9db9ea');
+      // Structure links are coloured by strength (heat scale); meaning links by type.
+      var color = new THREE.Color(l.heatColor || (ta === tb ? model.types[ta].color : '#9db9ea'));
       var mesh = new THREE.Mesh(linkGeo, new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.4,
         blending: THREE.AdditiveBlending, depthWrite: false }));
       var rad = 0.2 + 3.2 * l.weight;   // thickness is the similarity cue: a 0.7 link is about four times as thick as a 0.13 link

@@ -481,7 +481,23 @@
     }
     var g = buildGraph({ N: N }, facet ? { k: N, minSim: 1e-9, sim: score } : { k: opts.k, minSim: opts.minStructure || 0.2, sim: score });
     g.links.forEach(function (l) { var x = shared[l.source + '-' + l.target]; l.shared = x.terms; l.reference = x.reference; });
-    return g.links;
+    return applyHeat(g.links);
+  }
+  // Heat scale for structure links, weakest to strongest. Lightness rises at every stop, so the order still
+  // reads without colour vision; line thickness carries the same value.
+  var HEAT = ['#4B46C8', '#B13FB0', '#FF5E4D', '#FFB020', '#FFF3B0'];
+  function heatColor(t) {
+    t = Math.max(0, Math.min(1, t)) * (HEAT.length - 1);
+    var i = Math.min(HEAT.length - 2, Math.floor(t)), f = t - i, c = '#';
+    for (var k = 1; k < 7; k += 2) { var a = parseInt(HEAT[i].substr(k, 2), 16), b = parseInt(HEAT[i + 1].substr(k, 2), 16); c += ('0' + Math.round(a + (b - a) * f).toString(16)).slice(-2); }
+    return c;
+  }
+  // Gives each link heat (0 to 1) relative to the weakest and strongest link in the same set, and its colour.
+  function applyHeat(links) {
+    var lo = Infinity, hi = -Infinity;
+    links.forEach(function (l) { lo = Math.min(lo, l.sim); hi = Math.max(hi, l.sim); });
+    links.forEach(function (l) { l.heat = hi - lo > 1e-9 ? (l.sim - lo) / (hi - lo) : 1; l.heatColor = heatColor(l.heat); });
+    return links;
   }
   // Per-node neighbour lists and strengths for a set of links.
   function neighbourSets(N, links, sharedOf) {
@@ -573,10 +589,10 @@
       nodes.forEach(function (n) { n.structure = opts.structure[n.repo.id] || null; });
     }
     return { index: index, nodes: nodes, links: g.links, types: types, areas: areas, R: opts.R, opts: opts,
-      mode: th ? 'meaning' : 'keywords', minSim: opts.minSim, dense: opts.dense || null, linkSets: linkSets, linkMode: 'meaning', linkFacet: null, facets: FACETS };
+      mode: th ? 'meaning' : 'keywords', minSim: opts.minSim, dense: opts.dense || null, linkSets: linkSets, linkMode: 'meaning', linkFacet: null, facets: FACETS, heatStops: HEAT };
   }
 
-  var api = { structureFeatures: structureFeatures, buildStructureLinks: buildStructureLinks, useLinks: useLinks, embedText: embedText, hashText: hashText, denseSim: denseSim, relativeThresholds: relativeThresholds, denseSearch: denseSearch, layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
+  var api = { heatColor: heatColor, applyHeat: applyHeat, structureFeatures: structureFeatures, buildStructureLinks: buildStructureLinks, useLinks: useLinks, embedText: embedText, hashText: hashText, denseSim: denseSim, relativeThresholds: relativeThresholds, denseSearch: denseSearch, layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
     buildGraph: buildGraph, cluster: cluster, labelTypes: labelTypes, search: search };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RepoPipeline = api;
 })(typeof self !== 'undefined' ? self : this);

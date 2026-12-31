@@ -104,5 +104,12 @@ console.log('area separation ok');
   assert(pair('blockchain-explorer-simulator','precalculus-simulator'),'inline JavaScript links the single-page simulators');
   P.useLinks(sm,'structure:language'); assert.strictEqual(sm.linkMode,'structure'); assert.strictEqual(sm.linkFacet,'language'); assert.strictEqual(sm.links,fl('language'));
   P.useLinks(sm,'structure'); assert.strictEqual(sm.linkFacet,null);
+  // heat: relative to the weakest and strongest link of the set; lightness rises along the scale
+  const lum=h=>0.2126*parseInt(h.substr(1,2),16)+0.7152*parseInt(h.substr(3,2),16)+0.0722*parseInt(h.substr(5,2),16);
+  for(let t=0.05;t<=1.0001;t+=0.05) assert(lum(P.heatColor(t))>lum(P.heatColor(t-0.05)),'heat scale gets lighter at '+t.toFixed(2));
+  const hs=sl.map(l=>l.heat); assert.strictEqual(Math.max(...hs),1); assert.strictEqual(Math.min(...hs),0);
+  sl.forEach(a=>sl.forEach(b=>{ if(a.sim>b.sim) assert(a.heat>b.heat,'stronger link is hotter'); }));
+  assert.strictEqual(P.applyHeat([{sim:0.4},{sim:0.4}])[0].heat,1,'equal links all take the top colour');
+  assert(!sm.linkSets.meaning.links[0].heatColor,'meaning links keep type colours');
   console.log('facet tests passed:',sm.facets.map(f=>f.label+' '+fl(f.id).length).join(', '));
   console.log('structure tests passed:',sl.length,'links:',sl.map(l=>name(l.source)+'~'+name(l.target)+' ['+l.shared.join(', ')+']').join('; ')); }
