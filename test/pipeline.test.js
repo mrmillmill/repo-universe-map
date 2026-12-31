@@ -76,3 +76,24 @@ console.log('area separation ok');
     assert(mn>=50,'large groups keep their spacing: '+mn.toFixed(1)); bm.nodes.forEach(n=>assert(Math.hypot(...n.pos)<=bm.R+1e-6));
     console.log('large-group spacing ok: min distance',mn.toFixed(0),'units, type sizes',bm.types.map(t=>t.members.length).join('/'),', sphere R',bm.R.toFixed(0)); }
   console.log('dense tests passed:',dm.links.length,'links, type sizes',sizes.join('/'),', baseline',th.mean.toFixed(2),'link threshold',th.minSim.toFixed(2)); }
+
+// ---------- knowledge graph: structural links ----------
+{ const S=require('../site/structure.json').repos;
+  const sm=P.buildModel(repos,Object.assign({},opts,{structure:S}));
+  const sl=sm.linkSets.structure.links, pair=(a,b)=>sl.find(l=>[name(l.source),name(l.target)].sort().join()===[a,b].sort().join());
+  assert(pair('CrazyFlieDrone','ChatGpt-API').shared.includes('Python'),'the two Python repos are linked by Python');
+  assert(pair('memory-bank-API','Zulu-CircuitSimulator').shared.includes('express'),'express links the two Node servers');
+  assert(pair('blockchain-explorer-simulator','memory-bank-API').shared.includes('Vercel'));
+  assert(!pair('precalculus-simulator','cv'),'HTML alone does not link two repositories');
+  sl.forEach(l=>assert(l.shared.length>0||l.reference,'every structural link has a stated reason'));
+  // switching link sets keeps positions and types, changes links and neighbours
+  const before=sm.nodes.map(n=>n.pos.join()), types=sm.nodes.map(n=>n.type);
+  P.useLinks(sm,'structure'); assert.strictEqual(sm.linkMode,'structure'); assert.strictEqual(sm.links,sl);
+  assert.deepStrictEqual(sm.nodes.map(n=>n.pos.join()),before); assert.deepStrictEqual(sm.nodes.map(n=>n.type),types);
+  sm.nodes.forEach(n=>n.neighbours.forEach(nb=>assert(sm.links[nb.link].source===n.index||sm.links[nb.link].target===n.index)));
+  P.useLinks(sm,'meaning'); assert.strictEqual(sm.linkMode,'meaning');
+  assert.strictEqual(P.useLinks(P.buildModel(repos,opts),'structure').linkMode,'meaning','no structure data: stays on meaning');
+  // a cross-reference creates a link even with no shared technology
+  const S2=JSON.parse(JSON.stringify(S)); S2['mrmillmill/Story'].references=['mrmillmill/cv'];
+  const rl=P.buildStructureLinks(repos,S2,opts).find(l=>l.reference); assert(rl&&rl.sim>=0.8,'reference link present');
+  console.log('structure tests passed:',sl.length,'links:',sl.map(l=>name(l.source)+'~'+name(l.target)+' ['+l.shared.join(', ')+']').join('; ')); }

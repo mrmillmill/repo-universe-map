@@ -12,6 +12,7 @@ Prototype data: the 17 public repositories of github.com/mrmillmill.
     npm run serve      # then open http://localhost:8765
     npm test           # unit tests for the pipeline
     npm run embed      # optional: precompute embeddings into site/embeddings.json
+    npm run scan -- --clones <folder>   # optional: rebuild site/structure.json from local clones
 
 The page is static: `site/index.html` plus three scripts and one data file. No backend.
 
@@ -25,6 +26,8 @@ The page is static: `site/index.html` plus three scripts and one data file. No b
 | `site/scene.js` | Three.js rendering, camera, labels, depth effects |
 | `site/app.js` | Search pane, details panel, list view, voice, timing log |
 | `site/index.html` | Markup and styles |
+| `site/structure.json` | Structural facts per repository, produced by the scanner |
+| `scripts/scan.mjs` | Scans local clones and writes `site/structure.json` |
 | `scripts/embed.mjs` | Precomputes repository embeddings into `site/embeddings.json` |
 | `test/pipeline.test.js` | Unit tests (Node, no dependencies) |
 | `test/browser/` | Headless Chrome scripts used during development (Playwright, Python) |
@@ -68,6 +71,23 @@ reading each repository's files, not only its GitHub description.
    fused in as a third list: the query is embedded by the local model and compared with the repository vectors.
    Inside claude.ai, where the model cannot be downloaded, Claude supplies that ranking instead.
 
+## Knowledge graph: structural links
+
+The map can show two kinds of link, switched with the **Meaning** and **Structure** buttons. Node positions, types
+and areas stay the same; only the links, the "connected to" list and node size change.
+
+- **Meaning:** similarity of purpose, as described above.
+- **Structure:** facts found in the code. Two repositories are linked when they share a programming language, a
+  dependency, an external service or a deployment target, or when one names the other in its files.
+  Rare shared items count for more than common ones. HTML, CSS and documentation formats never create a link by
+  themselves, because nearly every project has them.
+
+`site/structure.json` holds the facts. To regenerate it, clone the repositories into one folder and run:
+
+    npm run scan -- --clones <folder with one clone per repository>
+
+The scanner reads files only and never runs repository code. It skips `node_modules` and similar vendored folders.
+
 ## Embeddings: where the vectors come from
 
 The page looks for repository vectors in this order and uses the first complete set:
@@ -100,5 +120,7 @@ If the model cannot load (offline, or a host that blocks the download), everythi
 - The embedding thresholds were derived from the keyword distribution and tested with synthetic vectors only.
 - Most of the sample repositories have no description or README, so clustering has little text to use.
 - `repos.json` was assembled by hand from the profile page; there is no GitHub API fetch yet.
+- Structural links are coarse: whole-repository facts (languages, dependencies), not a graph of functions and files.
+  For these 17 small, independent repositories they yield only four links.
 - Voice search uses the browser's speech recognition where available. The Claude ranking exists only inside claude.ai.
 - Area and type names are generated from shared terms and can read mechanically.

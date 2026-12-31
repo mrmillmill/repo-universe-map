@@ -435,6 +435,66 @@
     return pos;
   }
 
+  // ---------- knowledge graph: structural links ----------
+  // Features of one repository from site/structure.json: the things two repositories can have in common structurally.
+  // Documentation formats are not counted as shared technology.
+  var GENERIC_FORMATS = ['Markdown', 'Plain text', 'HTML', 'CSS', 'Interface Builder'];
+  function structureFeatures(s) {
+    var f = [];
+    if (!s) return f;
+    // Markup and documentation formats are too common to mean anything: nearly every web project has HTML and CSS.
+    Object.keys(s.languages || {}).forEach(function (l) { if (GENERIC_FORMATS.indexOf(l) < 0) f.push(l); });
+    (s.dependencies || []).forEach(function (d) { f.push(d.replace(/^[a-z]+:/, '')); });
+    (s.services || []).forEach(function (h) { f.push(h); });
+    (s.deploy || []).forEach(function (d) { f.push(d); });
+    return f;
+  }
+  // Structural links: two repositories are linked when they share technology (weighted so that rare shared items
+  // count for more than common ones) or when one names the other in its files. Same shape as similarity links.
+  function buildStructureLinks(repos, structure, opts) {
+    var N = repos.length, feats = repos.map(function (r) { return structureFeatures(structure[r.id]); }), df = {}, i, j;
+    feats.forEach(function (f) { f.forEach(function (t) { df[t] = (df[t] || 0) + 1; }); });
+    function idf(t) { return Math.log((N + 1) / (df[t] + 1)) + 1; }
+    var norm = feats.map(function (f) { return Math.sqrt(f.reduce(function (s, t) { return s + idf(t) * idf(t); }, 0)); });
+    var idOf = {}; repos.forEach(function (r, k) { idOf[r.id] = k; });
+    var refs = {};
+    repos.forEach(function (r, k) { ((structure[r.id] || {}).references || []).forEach(function (id) { if (idOf[id] !== undefined) refs[Math.min(k, idOf[id]) + '-' + Math.max(k, idOf[id])] = true; }); });
+    var score = [], shared = {};
+    for (i = 0; i < N; i++) score.push(new Array(N).fill(0));
+    for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) {
+      var common = feats[i].filter(function (t) { return feats[j].indexOf(t) >= 0; });
+      var s = norm[i] && norm[j] ? common.reduce(function (a, t) { return a + idf(t) * idf(t); }, 0) / (norm[i] * norm[j]) : 0;
+      var isRef = !!refs[i + '-' + j]; if (isRef) s = Math.max(s, 0.8);
+      score[i][j] = score[j][i] = s;
+      shared[i + '-' + j] = { terms: common.sort(function (a, b) { return idf(b) - idf(a) || (a < b ? -1 : 1); }).slice(0, 3), reference: isRef };
+    }
+    var g = buildGraph({ N: N }, { k: opts.k, minSim: opts.minStructure || 0.2, sim: score });
+    g.links.forEach(function (l) { var x = shared[l.source + '-' + l.target]; l.shared = x.terms; l.reference = x.reference; });
+    return g.links;
+  }
+  // Per-node neighbour lists and strengths for a set of links.
+  function neighbourSets(N, links, sharedOf) {
+    var nb = [], strength = new Array(N).fill(0), i;
+    for (i = 0; i < N; i++) nb.push([]);
+    links.forEach(function (l, li) {
+      strength[l.source] += l.weight; strength[l.target] += l.weight;
+      var sh = sharedOf(l);
+      nb[l.source].push({ index: l.target, weight: l.weight, sim: l.sim, link: li, shared: sh, reference: !!l.reference });
+      nb[l.target].push({ index: l.source, weight: l.weight, sim: l.sim, link: li, shared: sh, reference: !!l.reference });
+    });
+    nb.forEach(function (n) { n.sort(function (x, y) { return y.weight - x.weight; }); });
+    return { neighbours: nb, strength: strength };
+  }
+  // Switches which relationship the map's links show: 'meaning' (similarity) or 'structure' (shared technology and
+  // cross-references). Positions, types and areas do not change; links, neighbours and node size do.
+  function useLinks(model, mode) {
+    var set = model.linkSets[mode] || model.linkSets.meaning, max = Math.max.apply(null, set.strength) || 1;
+    model.linkMode = model.linkSets[mode] ? mode : 'meaning';
+    model.links = set.links;
+    model.nodes.forEach(function (n, i) { n.neighbours = set.neighbours[i]; n.strength = set.strength[i]; n.size = Math.sqrt(set.strength[i] / max); });
+    return model;
+  }
+
   // Full model for the page: nodes with type, position and encodings; links; types.
   // opts.dense (optional): one unit-length embedding vector per repository, in the same order as repos.
   // With it, similarity, links, types and areas come from meaning; without it, from TF-IDF keywords.
@@ -488,11 +548,18 @@
       a.members.forEach(function (m) { nodes[m].area = built.areas.indexOf(a); });
       return { members: a.members, terms: a.terms, loose: !!a.loose, centroid: c, radius: far + 14 };
     });
+    var meaningSet = neighbourSets(N, g.links, function (l) { return sharedTerms(index.vectors[l.source], index.vectors[l.target], 3); });
+    var linkSets = { meaning: { links: g.links, neighbours: meaningSet.neighbours, strength: meaningSet.strength } };
+    if (opts.structure) {
+      var sl = buildStructureLinks(repos, opts.structure, opts), st = neighbourSets(N, sl, function (l) { return l.shared; });
+      linkSets.structure = { links: sl, neighbours: st.neighbours, strength: st.strength };
+      nodes.forEach(function (n) { n.structure = opts.structure[n.repo.id] || null; });
+    }
     return { index: index, nodes: nodes, links: g.links, types: types, areas: areas, R: opts.R, opts: opts,
-      mode: th ? 'meaning' : 'keywords', minSim: opts.minSim, dense: opts.dense || null };
+      mode: th ? 'meaning' : 'keywords', minSim: opts.minSim, dense: opts.dense || null, linkSets: linkSets, linkMode: 'meaning' };
   }
 
-  var api = { embedText: embedText, hashText: hashText, denseSim: denseSim, relativeThresholds: relativeThresholds, denseSearch: denseSearch, layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
+  var api = { structureFeatures: structureFeatures, buildStructureLinks: buildStructureLinks, useLinks: useLinks, embedText: embedText, hashText: hashText, denseSim: denseSim, relativeThresholds: relativeThresholds, denseSearch: denseSearch, layout: layout, structuredLayout: structuredLayout, buildAreas: buildAreas, buildModel: buildModel, sharedTerms: sharedTerms, tokenize: tokenize, termWeights: termWeights, buildIndex: buildIndex, cosine: cosine,
     buildGraph: buildGraph, cluster: cluster, labelTypes: labelTypes, search: search };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RepoPipeline = api;
 })(typeof self !== 'undefined' ? self : this);

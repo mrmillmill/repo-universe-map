@@ -12,13 +12,17 @@
   function fmtDate(iso) { return new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }); }
 
   var model, scene, sample = null, semanticRun = 0, searchStart = null;
-  var repoData = null, embedder = null, embedderAsked = false, pendingDense = null;
-  var state = { q: '', results: [], semantic: null, selected: -1, hidden: {}, view: 'map', sort: 'links', dir: -1 };
+  var repoData = null, repoStructure = null, embedder = null, embedderAsked = false, pendingDense = null;
+  var state = { q: '', results: [], semantic: null, selected: -1, hidden: {}, view: 'map', sort: 'links', dir: -1, linkMode: 'meaning' };
 
   function start(saved) {
     fetch('repos.json').then(function (r) { return r.json(); }).then(function (repos) {
       repoData = repos;
-      return storedVectors(repos);
+      // Structural facts for the knowledge graph (from `node scripts/scan.mjs`). Optional: without it, only meaning links exist.
+      return fetch('structure.json').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    }).then(function (st) {
+      repoStructure = st && st.repos ? st.repos : null;
+      return storedVectors(repoData);
     }).then(function (dense) {
       build(dense); wire();
       if (saved && typeof saved === 'object') {
@@ -39,7 +43,8 @@
 
   // Builds the model and the scene. Called once at start, and again when embeddings arrive.
   function build(dense) {
-    model = P.buildModel(repoData, dense ? Object.assign({}, OPTS, { dense: dense }) : OPTS);
+    model = P.buildModel(repoData, Object.assign({}, OPTS, dense ? { dense: dense } : {}, repoStructure ? { structure: repoStructure } : {}));
+    P.useLinks(model, state.linkMode);
     model.types.forEach(function (t, i) { t.color = t.unclustered ? UNCLUSTERED : TYPE_COLORS[i % TYPE_COLORS.length]; t.label = t.unclustered ? 'Unclustered' : cap(t.label); });
     model.areas.forEach(function (a) {
       var n = a.members.length;
@@ -52,7 +57,14 @@
       ? 'Similarity is computed by a sentence-embedding model (all-MiniLM-L6-v2) from each repository\u2019s name, description, README and language.'
       : 'Similarity is computed from each repository\u2019s name, description, README and language with TF-IDF vectors.') +
       ' Each repository links to its 3 nearest neighbours above ' + model.minSim.toFixed(2) + '.';
-    state.hidden = {}; shownDetail = -1;
+    state.hidden = {};
+    mount();
+    buildTypes();
+    $('linkSeg').hidden = !model.linkSets.structure;
+  }
+  // Creates the WebGL scene for the current model. Called again whenever links or layout change.
+  function mount() {
+    shownDetail = -1;
     try {
       if (scene) {            // rebuild: drop the old WebGL scene and its event handlers with a fresh canvas
         scene.stop();
@@ -62,7 +74,15 @@
     } catch (err) {
       scene = null; $('mapNote').hidden = false; state.view = 'list'; $('viewMap').disabled = true;
     }
-    buildTypes();
+  }
+  // Switches the links between similarity of meaning and shared structure. Nodes stay where they are.
+  function setLinkMode(mode) {
+    if (mode === state.linkMode || !model.linkSets[mode]) return;
+    state.linkMode = mode; P.useLinks(model, mode);
+    var keep = state.selected; state.selected = -1;
+    mount(); showRotate(false); if (scene) scene.setAutoRotate(false);
+    state.selected = keep; if (keep >= 0 && scene && state.view === 'map') scene.flyTo(keep);
+    render();
   }
 
   // ---------- embeddings ----------
@@ -229,6 +249,7 @@
     $('viewMap').setAttribute('aria-pressed', state.view === 'map'); $('viewList').setAttribute('aria-pressed', state.view === 'list');
     $('listView').hidden = state.view !== 'list';
     if (scene) scene.setView(sceneView());
+    $('linksMeaning').setAttribute('aria-pressed', state.linkMode === 'meaning'); $('linksStructure').setAttribute('aria-pressed', state.linkMode === 'structure');
     renderResults(); renderTypes(); renderDetail(); if (state.view === 'list') renderList();
     try { if (window.claude && window.claude.hot) window.claude.hot.snapshot(snapshot); } catch (e) {}
   }
@@ -313,15 +334,18 @@
       [$('dDesc'), (r.classification && r.classification.purpose) || r.description || r.readme || 'No description on GitHub.'],
       [$('dKind'), (r.classification && r.classification.kind) || 'Not classified'], [$('dDomain'), (r.classification && r.classification.domain) || 'Not classified'],
       [$('dPlatform'), (r.classification && r.classification.platform) || 'Not classified'],
-      [$('dArea'), model.areas[n.area].label], [$('dLang'), r.language || 'Not detected'], [$('dUpdated'), fmtDate(r.updated)],
+      [$('dArea'), model.areas[n.area].label], [$('dLang'), builtWith(n) || r.language || 'Not detected'], [$('dUpdated'), fmtDate(r.updated)],
       [$('dPos'), 'r ' + n.polar.r.toFixed(2) + '  \u03b8 ' + n.polar.theta.toFixed(0) + '\u00b0  \u03c6 ' + n.polar.phi.toFixed(0) + '\u00b0']);
+    var structural = model.linkMode === 'structure';
+    $('dNearTitle').textContent = structural ? 'Shares structure with' : 'Most similar';
     var list = $('dNear'); list.textContent = '';
     $('dNone').hidden = n.neighbours.length > 0;
-    if (!n.neighbours.length) items.push([$('dNone'), 'No other repository scores above the ' + model.minSim.toFixed(2) + ' similarity threshold.']);
+    if (!n.neighbours.length) items.push([$('dNone'), structural ? 'No other repository shares a programming language, dependency, service or deployment target with this one.'
+      : 'No other repository scores above the ' + model.minSim.toFixed(2) + ' similarity threshold.']);
     n.neighbours.forEach(function (nb) {
       var m = model.nodes[nb.index], li = el('li'), b = el('button', 'near'); b.type = 'button';
       var left = el('span', 'nleft'), nm = el('span', 'nname'); left.appendChild(nm); items.push([nm, m.repo.name]);
-      if (nb.shared.length) { var sh = el('span', 'why'); left.appendChild(sh); items.push([sh, 'Shares: ' + nb.shared.join(', ')]); }
+      if (nb.reference || nb.shared.length) { var sh = el('span', 'why'); left.appendChild(sh); items.push([sh, (nb.reference ? 'Named in its files. ' : '') + (nb.shared.length ? 'Shares: ' + nb.shared.join(', ') : '')]); }
       b.appendChild(left);
       var bar = el('span', 'bar'), fill = el('span', 'fill'); fill.style.width = '0%';
       fill.style.background = model.types[m.type].color; bar.appendChild(fill); b.appendChild(bar);
@@ -346,6 +370,16 @@
     }
     void box.offsetWidth;
     if (scene && state.view === 'map' && !calm) { scene.whenArrived(begin); setTimeout(begin, 3500); } else begin();
+  }
+
+  // Languages and main dependencies found by the scanner, for the details panel.
+  function builtWith(n) {
+    var s = n.structure; if (!s) return '';
+    var langs = Object.keys(s.languages || {}).filter(function (l) { return l !== 'Markdown' && l !== 'Plain text'; })
+      .sort(function (a, b) { return s.languages[b] - s.languages[a]; });
+    var deps = (s.dependencies || []).map(function (d) { return d.replace(/^[a-z]+:/, ''); }).filter(function (d) { return d.indexOf('@testing-library') < 0; }).slice(0, 4);
+    if (!s.files) return 'No files';
+    return langs.concat(deps).join(', ');
   }
 
   function renderList() {
@@ -404,6 +438,8 @@
     $('zoomIn').addEventListener('click', function () { if (scene) scene.zoomBy(0.68); });
     $('zoomOut').addEventListener('click', function () { if (scene) scene.zoomBy(1.47); });
     document.querySelector('main').addEventListener('pointerdown', function (ev) { if (ev.target.id === 'stage') $('hint').hidden = true; });
+    $('linksMeaning').addEventListener('click', function () { setLinkMode('meaning'); });
+    $('linksStructure').addEventListener('click', function () { setLinkMode('structure'); });
     $('typesOnly').addEventListener('click', function () { if (state.selected >= 0) { state.selected = -1; render(); } if (scene) scene.overview(); });
     $('logReset').addEventListener('click', function () { try { localStorage.removeItem(LOG_KEY); } catch (e) {} renderLog(); });
     document.querySelectorAll('#listView th button').forEach(function (b) {

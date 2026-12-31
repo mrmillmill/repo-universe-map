@@ -1,0 +1,223 @@
+{
+ "repos": {
+  "mrmillmill/blockchain-explorer-simulator": {
+   "files": 5,
+   "languages": {
+    "Markdown": 1,
+    "HTML": 1
+   },
+   "dependencies": [],
+   "services": [],
+   "deploy": [
+    "Vercel"
+   ],
+   "references": []
+  },
+  "mrmillmill/precalculus-simulator": {
+   "files": 1,
+   "languages": {
+    "HTML": 1
+   },
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/memory-bank-API": {
+   "files": 5,
+   "languages": {
+    "Markdown": 1,
+    "JavaScript": 1,
+    "HTML": 1
+   },
+   "dependencies": [
+    "npm:cors",
+    "npm:express",
+    "npm:nodemon"
+   ],
+   "services": [],
+   "deploy": [
+    "Vercel"
+   ],
+   "references": []
+  },
+  "mrmillmill/Zulu-CircuitSimulator": {
+   "files": 22,
+   "languages": {
+    "Markdown": 1,
+    "HTML": 1,
+    "Plain text": 1,
+    "CSS": 2,
+    "JavaScript": 6
+   },
+   "dependencies": [
+    "npm:@testing-library/jest-dom",
+    "npm:@testing-library/react",
+    "npm:@testing-library/user-event",
+    "npm:express",
+    "npm:react",
+    "npm:react-dom",
+    "npm:react-scripts",
+    "npm:web-vitals"
+   ],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/CrazyFlieDrone": {
+   "files": 2,
+   "languages": {
+    "Markdown": 1,
+    "Python": 1
+   },
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/ChatGpt-API": {
+   "files": 2,
+   "languages": {
+    "Markdown": 1,
+    "Python": 1
+   },
+   "dependencies": [
+    "py:requests"
+   ],
+   "services": [
+    "api.openai.com"
+   ],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/gauss-math-portal": {
+   "files": 6,
+   "languages": {
+    "Markdown": 1,
+    "HTML": 2,
+    "CSS": 1
+   },
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/gauss-math-api": {
+   "files": 1,
+   "languages": {
+    "Markdown": 1
+   },
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/swiftcodebuilder-api": {
+   "files": 6,
+   "languages": {
+    "Markdown": 1,
+    "JavaScript": 1
+   },
+   "dependencies": [
+    "npm:json-server"
+   ],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/SipTemp": {
+   "files": 58,
+   "languages": {
+    "Swift": 6,
+    "Interface Builder": 2
+   },
+   "dependencies": [
+    "swift:CoreLocation",
+    "swift:Foundation",
+    "swift:UIKit"
+   ],
+   "services": [
+    "api.openweathermap.org"
+   ],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/codepassage": {
+   "files": 1,
+   "languages": {
+    "HTML": 1
+   },
+   "dependencies": [],
+   "services": [
+    "replit.com"
+   ],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/github-slideshow": {
+   "files": 21,
+   "languages": {
+    "Markdown": 2,
+    "HTML": 7
+   },
+   "dependencies": [
+    "gem:github-pages",
+    "gem:html-proofer",
+    "gem:tzinfo-data"
+   ],
+   "services": [],
+   "deploy": [
+    "Jekyll"
+   ],
+   "references": []
+  },
+  "mrmillmill/MedRXiOS-MobileApp": {
+   "files": 0,
+   "languages": {},
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/medRXiOS-Website": {
+   "files": 31,
+   "languages": {
+    "HTML": 7,
+    "CSS": 4
+   },
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/cv": {
+   "files": 5,
+   "languages": {
+    "Markdown": 1,
+    "HTML": 3
+   },
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/Story": {
+   "files": 5,
+   "languages": {
+    "Plain text": 5
+   },
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  },
+  "mrmillmill/test": {
+   "files": 0,
+   "languages": {},
+   "dependencies": [],
+   "services": [],
+   "deploy": [],
+   "references": []
+  }
+ }
+}

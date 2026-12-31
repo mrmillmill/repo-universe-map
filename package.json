@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node test/pipeline.test.js",
     "serve": "python3 -m http.server 8765 --directory site",
-    "embed": "node scripts/embed.mjs"
+    "embed": "node scripts/embed.mjs",
+    "scan": "node scripts/scan.mjs"
   },
   "devDependencies": {
     "three": "0.128.0",
