@@ -154,7 +154,9 @@
     // In Structure mode every link carries a label saying what the two repositories share.
     var linkLabels = model.linkMode === 'structure' ? model.links.map(function (l, i) {
       var el = document.createElement('div'); el.className = 'llabel';
-      el.textContent = (l.shared && l.shared.length ? l.shared.join(' \u00b7 ') : '') + (l.reference ? (l.shared && l.shared.length ? ' \u00b7 ' : '') + 'named in files' : '');
+      // The label says what the line stands for in words: "Shares Vercel \u00b7 JavaScript", so it does not read as stray text.
+      var has = l.shared && l.shared.length;
+      el.textContent = (has ? 'Shares ' + l.shared.join(' \u00b7 ') : '') + (l.reference ? (has ? ' \u00b7 named in files' : 'Named in files') : '');
       labelLayer.appendChild(el);
       return { el: el, mid: links[i].a.clone().add(links[i].b).multiplyScalar(0.5), link: links[i] };
     }) : [];
