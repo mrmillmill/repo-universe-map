@@ -153,3 +153,9 @@ On each run, facts that GitHub owns (description, language, last push, README ex
 
 One-time repository setting the workflow needs: Settings > Actions > General > Workflow permissions > tick
 "Allow GitHub Actions to create and approve pull requests".
+
+## Small screens
+
+The bottom panel (captions, colour key, comparison buttons and map controls) collapses to a single "Controls" button.
+On screens up to 760 px wide it starts collapsed so the map is clear; on wider screens it starts open. The last choice
+is remembered in the browser. While collapsed in Structure mode, the button names the comparison in use.
