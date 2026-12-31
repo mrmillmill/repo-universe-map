@@ -1,4 +1,6 @@
-const assert=require('assert'); const P=require('../site/pipeline.js'), repos=require('../site/repos.json');
+// Algorithm tests. They run on a frozen copy of the data (test/fixtures) so that a data refresh cannot break them;
+// test/data.test.js checks the live data in site/.
+const assert=require('assert'); const P=require('../site/pipeline.js'), repos=require('./fixtures/repos.json');
 const opts={k:3,minSim:0.12,cutoff:0.16,R:190,spread:2,gap:1.7};
 const m=P.buildModel(repos,opts), m2=P.buildModel(repos,opts);
 const name=i=>repos[i].name, top=q=>name(P.search(q,m.index,5)[0].index);
@@ -78,7 +80,7 @@ console.log('area separation ok');
   console.log('dense tests passed:',dm.links.length,'links, type sizes',sizes.join('/'),', baseline',th.mean.toFixed(2),'link threshold',th.minSim.toFixed(2)); }
 
 // ---------- knowledge graph: structural links ----------
-{ const S=require('../site/structure.json').repos;
+{ const S=require('./fixtures/structure.json').repos;
   const sm=P.buildModel(repos,Object.assign({},opts,{structure:S}));
   const sl=sm.linkSets.structure.links, pair=(a,b)=>sl.find(l=>[name(l.source),name(l.target)].sort().join()===[a,b].sort().join());
   assert(pair('CrazyFlieDrone','ChatGpt-API').shared.includes('Python'),'the two Python repos are linked by Python');

@@ -5,7 +5,7 @@
   var OPTS = { k: 3, minSim: 0.12, cutoff: 0.16, R: 190, spread: 2, gap: 1.7 };   // add layout: 'force' for the earlier similarity-distance layout
   var TYPE_COLORS = ['#00E5FF', '#FF9A1F', '#3DFF8F', '#FF4FD8', '#F4FF3D', '#FF5A3C', '#3D7BFF'];   // neon hues
   var UNCLUSTERED = '#A46BFF';
-  var LOG_KEY = 'repomap.findlog.v1', EMB_KEY = 'repomap.embeddings.v1';
+  var LOG_KEY = 'repomap.findlog.v1', EMB_KEY = 'repomap.embeddings.v1', BAR_KEY = 'repomap.bar.v1';
   var $ = function (id) { return document.getElementById(id); };
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function cap(s) { return s.replace(/(^|\s|\+\s)([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
@@ -24,7 +24,7 @@
       repoStructure = st && st.repos ? st.repos : null;
       return storedVectors(repoData);
     }).then(function (dense) {
-      build(dense); wire();
+      build(dense); wire(); initBar();
       if (saved && typeof saved === 'object') {
         (saved.hidden || []).forEach(function (label) { model.types.forEach(function (t, i) { if (t.label === label) state.hidden[i] = true; }); });
         if (saved.view === 'list') state.view = 'list';
@@ -105,6 +105,8 @@
       b.addEventListener('click', function () { setLinkMode('structure', f.id); });
       chips.appendChild(b);
     });
+    // In a scrolling row (narrow screens), keep the chosen comparison in view.
+    var cur = chips.querySelector('[aria-pressed="true"]'); if (cur && chips.scrollWidth > chips.clientWidth) chips.scrollLeft = Math.max(0, cur.offsetLeft - chips.offsetLeft - (chips.clientWidth - cur.offsetWidth) / 2);
   }
   function heatVaries() { return model.links.some(function (l) { return l.heat !== model.links[0].heat; }); }
   function linkCaption() {
@@ -286,7 +288,7 @@
     $('listView').hidden = state.view !== 'list';
     if (scene) scene.setView(sceneView());
     $('linkNote').hidden = !model.linkSets.structure;
-    $('linkNote').textContent = linkCaption(); renderFacets();
+    $('linkNote').textContent = linkCaption(); renderFacets(); $('barToggleText').textContent = barLabel();
     $('linksMeaning').setAttribute('aria-pressed', state.linkMode === 'meaning'); $('linksStructure').setAttribute('aria-pressed', state.linkMode === 'structure');
     renderResults(); renderTypes(); renderDetail(); if (state.view === 'list') renderList();
     try { if (window.claude && window.claude.hot) window.claude.hot.snapshot(snapshot); } catch (e) {}
@@ -450,6 +452,24 @@
     });
   }
 
+  // The bottom panel. On a narrow screen it starts collapsed so the map is not covered; the last choice is kept.
+  var barOpen = true;
+  function barLabel() {
+    if (barOpen) return 'Hide controls';
+    var f = state.linkMode === 'structure' ? (model.facets || []).find(function (x) { return x.id === state.facet; }) : null;
+    return 'Controls' + (state.linkMode === 'structure' ? ' \u00b7 ' + (f ? f.label : 'Structure') : '');
+  }
+  function setBar(openIt, remember) {
+    barOpen = !!openIt;
+    document.body.classList.toggle('bar-closed', !barOpen);
+    $('barBody').inert = !barOpen;
+    $('barToggle').setAttribute('aria-expanded', barOpen); $('barToggleText').textContent = barLabel();
+    if (remember) { try { localStorage.setItem(BAR_KEY, barOpen ? 'open' : 'closed'); } catch (e) {} }
+  }
+  function initBar() {
+    var saved = null; try { saved = localStorage.getItem(BAR_KEY); } catch (e) {}
+    setBar(saved ? saved === 'open' : !(window.matchMedia && window.matchMedia('(max-width: 760px)').matches));
+  }
   function showRotate(on) { var b = $('rotate'); b.setAttribute('aria-pressed', !!on); b.textContent = on ? 'Pause rotation' : 'Rotate'; }
 
   // ---------- wiring ----------
@@ -478,6 +498,7 @@
     document.querySelector('main').addEventListener('pointerdown', function (ev) { if (ev.target.id === 'stage') $('hint').hidden = true; });
     $('linksMeaning').addEventListener('click', function () { setLinkMode('meaning'); });
     $('linksStructure').addEventListener('click', function () { setLinkMode('structure'); });
+    $('barToggle').addEventListener('click', function () { setBar(!barOpen, true); });
     $('facetPrev').addEventListener('click', function () { stepFacet(-1); });
     $('facetNext').addEventListener('click', function () { stepFacet(1); });
     $('typesOnly').addEventListener('click', function () { if (state.selected >= 0) { state.selected = -1; render(); } if (scene) scene.overview(); });

@@ -92,6 +92,15 @@ body[data-view="list"] #stage,body[data-view="list"] #labels,body[data-view="lis
 .zoom.links button{width:auto;padding:0 14px;font:13px var(--body);color:var(--muted)}
 .zoom.links button[aria-pressed="true"]{background:rgba(150,190,255,.18);color:var(--ink)}
 .controls{flex-wrap:wrap;justify-content:center}
+/* The bottom panel (captions, comparison buttons, controls) can be collapsed to one small button so the map is clear. */
+.mapbar{max-width:calc(100vw - 16px)}
+#barBody{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:100%}
+body.bar-closed #barBody{display:none}
+.barpill{display:flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:15px;background:var(--panel);font:12px var(--body);color:var(--muted)}
+.barpill:hover{color:var(--ink)}
+.barpill svg{transition:transform .2s ease}
+body.bar-closed .barpill svg{transform:rotate(180deg)}
+@media (max-width:760px){.mapbar{left:8px;right:8px;bottom:8px;transform:none;max-width:none}#barBody{width:100%;box-sizing:border-box}#facetBar{width:100%}#facetChips{flex:1 1 0;min-width:0;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}#facetChips::-webkit-scrollbar{display:none}#facetBar button{white-space:nowrap;flex:none}#heatKey span{white-space:nowrap}#barBody{padding:10px 8px;border:1px solid var(--line);border-radius:14px;background:rgba(8,12,26,.9)}#linkNote{font-size:12px}.barpill{min-height:36px}}
 /* With the details panel open, the scene steps back so the information is the brightest thing on screen. */
 #veil{position:absolute;inset:0;background:var(--void);opacity:0;pointer-events:none;transition:opacity .6s ease}
 #labels{transition:opacity .6s ease}
@@ -105,6 +114,7 @@ body.reading #labels{opacity:.75}
   <div id="labels" aria-hidden="true"></div>
   <p id="mapNote" hidden>This browser could not start the 3D view, so the list is shown instead.</p>
   <div class="mapbar">
+    <div id="barBody">
     <p id="hint">Drag to rotate. Scroll or use + and &minus; to zoom. Select a node to open it.</p>
     <p id="linkNote" aria-live="polite" hidden></p>
     <p id="heatKey" hidden><span>Weaker link</span><span id="heatRamp" role="img" aria-label="Line colour runs from indigo for the weakest link to pale yellow for the strongest"></span><span>Stronger link</span></p>
@@ -126,6 +136,11 @@ body.reading #labels{opacity:.75}
         <button type="button" id="linksStructure" aria-pressed="false" title="Links join repositories that share a language, dependency, service or deployment target, or name each other">Structure</button>
       </span>
     </div>
+    </div>
+    <button type="button" id="barToggle" class="barpill" aria-expanded="true" aria-controls="barBody">
+      <span id="barToggleText">Hide controls</span>
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </div>
 
 <style>

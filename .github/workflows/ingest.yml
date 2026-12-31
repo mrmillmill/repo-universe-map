@@ -1,0 +1,64 @@
+# Refreshes the map's data from GitHub and proposes the result as a pull request into staging.
+# Runs weekly and on demand (Actions tab > Refresh data > Run workflow). It never writes to main, staging or release.
+name: Refresh data
+on:
+  schedule:
+    - cron: '23 10 * * 1'   # Mondays 10:23 UTC
+  workflow_dispatch:
+permissions:
+  contents: write         # push the data/refresh branch
+  pull-requests: write    # open the pull request
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BRANCH: data/refresh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main             # data branches are cut from main, like feature branches
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Fetch the repository list and READMEs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run fetch -- --summary "$RUNNER_TEMP/summary.md"
+      - name: Clone and scan the repositories (files are read, never executed)
+        run: |
+          npm run clone -- --into "$RUNNER_TEMP/clones"
+          npm run scan -- --clones "$RUNNER_TEMP/clones"
+      - name: Cache the embedding model
+        uses: actions/cache@v4
+        with:
+          path: node_modules/@huggingface/transformers/.cache
+          key: embedding-model-all-MiniLM-L6-v2-q8
+      - name: Compute embeddings
+        run: |
+          if ! npm run embed; then
+            echo "::warning::Embeddings could not be computed; the site will compute them in the browser instead."
+            rm -f site/embeddings.json
+          fi
+      - run: npm test
+      - name: Open or update the pull request into staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- site)" ]; then echo "No data changes."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add -- site
+          git commit -m "Refresh repository data"
+          git push --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --base staging --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base staging --head "$BRANCH" --title "Refresh repository data" --body-file "$RUNNER_TEMP/summary.md"
+          else
+            gh pr comment "$BRANCH" --body-file "$RUNNER_TEMP/summary.md"
+          fi
