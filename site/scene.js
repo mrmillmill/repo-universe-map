@@ -454,10 +454,16 @@
         n.tl += (n.want - n.tl) * kFade;
         place(n.el, n.core.position, n.ox, n.oy, n.tl);
       });
-      linkLabels.forEach(function (ll) {
+      // Nearest first; a label that would overlap one already placed is left out, so the text stays readable.
+      var placedLL = [];
+      linkLabels.forEach(function (ll) { ll.d = camera.position.distanceTo(ll.mid); });
+      linkLabels.slice().sort(function (x, y) { return x.d - y.d; }).forEach(function (ll) {
         var sp = ll.link.mesh.visible && zoomOut < 0.5 ? toScreen(ll.mid) : null;
+        var w = ll.el.textContent.length * 7.5 + 22, h = 26;
+        if (sp && placedLL.some(function (q) { return Math.abs(q[0] - sp[0]) < (q[2] + w) / 2 && Math.abs(q[1] - sp[1]) < h; })) sp = null;
         if (!sp) { ll.el.style.visibility = 'hidden'; return; }
-        var far = Math.max(0, Math.min(1, (camera.position.distanceTo(ll.mid) - orbit.radius + R * 0.2) / (R * 1.2)));
+        placedLL.push([sp[0], sp[1], w]);
+        var far = Math.max(0, Math.min(1, (ll.d - orbit.radius + R * 0.2) / (R * 1.2)));
         ll.el.style.visibility = ''; ll.el.style.opacity = (ll.link.mesh.material.opacity < 0.1 ? 0.15 : 1 - 0.75 * far).toFixed(2);
         ll.el.style.transform = 'translate3d(' + sp[0].toFixed(1) + 'px,' + sp[1].toFixed(1) + 'px,0) translate(-50%,-50%)';
       });

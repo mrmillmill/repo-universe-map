@@ -96,4 +96,13 @@ console.log('area separation ok');
   // a cross-reference creates a link even with no shared technology
   const S2=JSON.parse(JSON.stringify(S)); S2['mrmillmill/Story'].references=['mrmillmill/cv'];
   const rl=P.buildStructureLinks(repos,S2,opts).find(l=>l.reference); assert(rl&&rl.sim>=0.8,'reference link present');
+  // single-kind comparisons: every pair sharing that kind is linked, and nothing else
+  const fl=id=>sm.linkSets['structure:'+id].links, js=repos.map((r,i)=>i).filter(i=>S[repos[i].id]&&S[repos[i].id].languages.JavaScript);
+  assert.strictEqual(fl('language').filter(l=>l.shared.includes('JavaScript')).length, js.length*(js.length-1)/2, 'every JavaScript pair is linked');
+  fl('language').forEach(l=>assert(l.shared.length&&l.shared.every(t=>S[repos[l.source].id].languages[t]&&S[repos[l.target].id].languages[t]),'language links share a language'));
+  fl('deploy').forEach(l=>assert(l.shared.every(t=>S[repos[l.source].id].deploy.includes(t))));
+  assert(pair('blockchain-explorer-simulator','precalculus-simulator'),'inline JavaScript links the single-page simulators');
+  P.useLinks(sm,'structure:language'); assert.strictEqual(sm.linkMode,'structure'); assert.strictEqual(sm.linkFacet,'language'); assert.strictEqual(sm.links,fl('language'));
+  P.useLinks(sm,'structure'); assert.strictEqual(sm.linkFacet,null);
+  console.log('facet tests passed:',sm.facets.map(f=>f.label+' '+fl(f.id).length).join(', '));
   console.log('structure tests passed:',sl.length,'links:',sl.map(l=>name(l.source)+'~'+name(l.target)+' ['+l.shared.join(', ')+']').join('; ')); }

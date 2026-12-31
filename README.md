@@ -77,6 +77,11 @@ The map can show two kinds of link, switched with the **Meaning** and **Structur
 sizes and areas stay the same, and so does the camera; only the links and the "connected to" list change. In Structure
 mode each line carries a label saying what the two repositories share.
 
+With Structure selected, a row of buttons steps through the kinds of comparison: All, Languages, Dependencies,
+Services, Deployment and Named in files (arrows move to the previous or next kind that has links). "All" keeps each
+repository's three strongest links across every kind. A single kind shows every pair that shares something of that
+kind, so no line means nothing is shared. Each button shows its link count; a kind with none is disabled.
+
 - **Meaning:** similarity of purpose, as described above.
 - **Structure:** facts found in the code. Two repositories are linked when they share a programming language, a
   dependency, an external service or a deployment target, or when one names the other in its files.

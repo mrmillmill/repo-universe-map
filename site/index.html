@@ -78,6 +78,14 @@ body[data-view="list"] #stage,body[data-view="list"] #labels,body[data-view="lis
 .zoom{display:flex;border:1px solid var(--line);border-radius:17px;overflow:hidden;background:var(--panel)}
 .zoom button{width:44px;padding:0;border:0;border-radius:0;background:none;font:500 20px/1 var(--body)}
 .zoom button+button{border-left:1px solid var(--line)}
+#facetBar{display:flex;align-items:center;gap:6px;justify-content:center;max-width:94vw}
+#facetBar[hidden]{display:none}
+@media (min-width:760px){#facetChips{flex-wrap:nowrap!important}#facetBar button{white-space:nowrap}}
+#facetChips{flex:0 1 auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+#facetBar button{min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:16px;background:var(--panel);font:13px var(--body);color:var(--muted)}
+#facetBar button[aria-pressed="true"]{background:rgba(150,190,255,.18);color:var(--ink);border-color:var(--ice)}
+#facetBar button:disabled{opacity:.4;cursor:default}
+#facetPrev,#facetNext{flex:none;width:32px;padding:0!important;font-size:18px!important;color:var(--ink)!important}
 .zoom.links button{width:auto;padding:0 14px;font:13px var(--body);color:var(--muted)}
 .zoom.links button[aria-pressed="true"]{background:rgba(150,190,255,.18);color:var(--ink)}
 .controls{flex-wrap:wrap;justify-content:center}
@@ -96,6 +104,11 @@ body.reading #labels{opacity:.75}
   <div class="mapbar">
     <p id="hint">Drag to rotate. Scroll or use + and &minus; to zoom. Select a node to open it.</p>
     <p id="linkNote" aria-live="polite" hidden></p>
+    <div id="facetBar" role="group" aria-label="Kind of structure to compare" hidden>
+      <button type="button" id="facetPrev" aria-label="Previous comparison" title="Previous comparison">&lsaquo;</button>
+      <span id="facetChips"></span>
+      <button type="button" id="facetNext" aria-label="Next comparison" title="Next comparison">&rsaquo;</button>
+    </div>
     <div class="controls" role="group" aria-label="Map controls">
       <span class="zoom">
         <button type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out">&minus;</button>

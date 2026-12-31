@@ -13,7 +13,7 @@
 
   var model, scene, sample = null, semanticRun = 0, searchStart = null;
   var repoData = null, repoStructure = null, embedder = null, embedderAsked = false, pendingDense = null;
-  var state = { q: '', results: [], semantic: null, selected: -1, hidden: {}, view: 'map', sort: 'links', dir: -1, linkMode: 'meaning' };
+  var state = { q: '', results: [], semantic: null, selected: -1, hidden: {}, view: 'map', sort: 'links', dir: -1, linkMode: 'meaning', facet: '' };
 
   function start(saved) {
     fetch('repos.json').then(function (r) { return r.json(); }).then(function (repos) {
@@ -44,7 +44,7 @@
   // Builds the model and the scene. Called once at start, and again when embeddings arrive.
   function build(dense) {
     model = P.buildModel(repoData, Object.assign({}, OPTS, dense ? { dense: dense } : {}, repoStructure ? { structure: repoStructure } : {}));
-    P.useLinks(model, state.linkMode);
+    P.useLinks(model, linkKey());
     model.types.forEach(function (t, i) { t.color = t.unclustered ? UNCLUSTERED : TYPE_COLORS[i % TYPE_COLORS.length]; t.label = t.unclustered ? 'Unclustered' : cap(t.label); });
     model.areas.forEach(function (a) {
       var n = a.members.length;
@@ -77,11 +77,45 @@
     }
   }
   // Switches the links between similarity of meaning and shared structure. Nodes stay where they are.
-  function setLinkMode(mode) {
-    if (mode === state.linkMode || !model.linkSets[mode]) return;
-    state.linkMode = mode; P.useLinks(model, mode);
+  // facet: '' for all kinds of structure combined, or one kind ('language', 'dependency', ...).
+  function linkKey() { return state.linkMode === 'structure' && state.facet ? 'structure:' + state.facet : state.linkMode; }
+  function setLinkMode(mode, facet) {
+    facet = mode === 'structure' ? (facet === undefined ? state.facet : facet) : state.facet;
+    if ((mode === state.linkMode && facet === state.facet) || !model.linkSets[mode]) return;
+    state.linkMode = mode; state.facet = facet; P.useLinks(model, linkKey());
     mount(true);            // same camera position: only the lines change
     render();
+  }
+  // The comparisons the Structure view steps through: all combined first, then each kind that the scan covers.
+  function facetList() { return [{ id: '', label: 'All' }].concat(model.facets || []); }
+  function stepFacet(dir) {
+    var list = facetList(), i = list.findIndex(function (f) { return f.id === state.facet; }), n = list.length, k;
+    for (k = 1; k <= n; k++) { var f = list[(i + dir * k + n * k) % n]; if (!f.id || model.linkSets['structure:' + f.id].links.length) { setLinkMode('structure', f.id); return; } }
+  }
+  function renderFacets() {
+    var bar = $('facetBar'), on = state.linkMode === 'structure' && !!model.linkSets.structure && state.view === 'map';
+    bar.hidden = !on; if (!on) return;
+    var chips = $('facetChips'); chips.textContent = '';
+    facetList().forEach(function (f) {
+      var count = model.linkSets[f.id ? 'structure:' + f.id : 'structure'].links.length, b = el('button'); b.type = 'button';
+      b.textContent = f.label + ' ' + count; b.setAttribute('aria-pressed', f.id === state.facet);
+      b.setAttribute('aria-label', f.label + ': ' + count + (count === 1 ? ' link' : ' links'));
+      if (!count) { b.disabled = true; b.title = 'No two repositories share this'; }
+      b.addEventListener('click', function () { setLinkMode('structure', f.id); });
+      chips.appendChild(b);
+    });
+  }
+  function linkCaption() {
+    var n = model.links.length, links = n + (n === 1 ? ' link. ' : ' links. ');
+    if (state.linkMode !== 'structure') return 'Meaning: ' + links + 'A line joins two repositories with a similar purpose. Thicker means more similar.';
+    var f = (model.facets || []).find(function (x) { return x.id === state.facet; });
+    if (!f) return 'Structure, all kinds: ' + links + 'Each repository keeps its three strongest links across languages, dependencies, services, deployment and mentions. The label on a line says what is shared.';
+    if (f.id === 'reference') return 'Named in files: ' + links + 'A line joins two repositories when the files of one mention the other by name.';
+    // What is shared, and by how many repositories: "JavaScript (6 repositories), Python (2)".
+    var who = {}; model.links.forEach(function (l) { l.shared.forEach(function (t) { (who[t] = who[t] || {})[l.source] = 1; who[t][l.target] = 1; }); });
+    var tally = Object.keys(who).map(function (t) { return [t, Object.keys(who[t]).length]; }).sort(function (x, y) { return y[1] - x[1]; })
+      .slice(0, 5).map(function (x, i) { return x[0] + ' (' + x[1] + (i ? ')' : ' repositories)'); }).join(', ');
+    return f.label + ': ' + links + 'A line joins every pair of repositories that share ' + f.one + '. No line means nothing of this kind is shared.' + (tally ? ' Shared: ' + tally + '.' : '');
   }
 
   // ---------- embeddings ----------
@@ -249,9 +283,7 @@
     $('listView').hidden = state.view !== 'list';
     if (scene) scene.setView(sceneView());
     $('linkNote').hidden = !model.linkSets.structure;
-    $('linkNote').textContent = state.linkMode === 'structure'
-      ? 'Structure: ' + model.links.length + ' links. A line joins two repositories that share a programming language, dependency, service or deployment target. The label on each line says what they share.'
-      : 'Meaning: ' + model.links.length + ' links. A line joins two repositories with a similar purpose. Thicker means more similar.';
+    $('linkNote').textContent = linkCaption(); renderFacets();
     $('linksMeaning').setAttribute('aria-pressed', state.linkMode === 'meaning'); $('linksStructure').setAttribute('aria-pressed', state.linkMode === 'structure');
     renderResults(); renderTypes(); renderDetail(); if (state.view === 'list') renderList();
     try { if (window.claude && window.claude.hot) window.claude.hot.snapshot(snapshot); } catch (e) {}
@@ -343,7 +375,7 @@
     $('dNearTitle').textContent = structural ? 'Shares structure with' : 'Most similar';
     var list = $('dNear'); list.textContent = '';
     $('dNone').hidden = n.neighbours.length > 0;
-    if (!n.neighbours.length) items.push([$('dNone'), structural ? 'No other repository shares a programming language, dependency, service or deployment target with this one.'
+    if (!n.neighbours.length) items.push([$('dNone'), structural ? (state.facet ? 'Nothing of this kind is shared with another repository.' : 'No other repository shares a programming language, dependency, service or deployment target with this one.')
       : 'No other repository scores above the ' + model.minSim.toFixed(2) + ' similarity threshold.']);
     n.neighbours.forEach(function (nb) {
       var m = model.nodes[nb.index], li = el('li'), b = el('button', 'near'); b.type = 'button';
@@ -443,6 +475,8 @@
     document.querySelector('main').addEventListener('pointerdown', function (ev) { if (ev.target.id === 'stage') $('hint').hidden = true; });
     $('linksMeaning').addEventListener('click', function () { setLinkMode('meaning'); });
     $('linksStructure').addEventListener('click', function () { setLinkMode('structure'); });
+    $('facetPrev').addEventListener('click', function () { stepFacet(-1); });
+    $('facetNext').addEventListener('click', function () { stepFacet(1); });
     $('typesOnly').addEventListener('click', function () { if (state.selected >= 0) { state.selected = -1; render(); } if (scene) scene.overview(); });
     $('logReset').addEventListener('click', function () { try { localStorage.removeItem(LOG_KEY); } catch (e) {} renderLog(); });
     document.querySelectorAll('#listView th button').forEach(function (b) {
