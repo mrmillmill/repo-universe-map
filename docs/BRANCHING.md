@@ -21,5 +21,6 @@ Three long-lived branches:
 - No direct commits to `main`, `staging` or `release`. Every change arrives by pull request.
 - `main` is never ahead of `release`: nothing reaches `main` that was not tested on `release` first.
 - Unit tests (`npm test`) must pass on a feature branch before its pull request is opened.
+  The `Tests` workflow (`.github/workflows/test.yml`) runs them on every pull request into a long-lived branch.
 - Because features are cut from `main` but merged into `staging`, a feature branch can lag behind work already
   on `staging`. Resolve conflicts in the feature branch's pull request, never by committing to `staging` directly.
