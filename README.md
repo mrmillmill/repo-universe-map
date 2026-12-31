@@ -74,7 +74,8 @@ reading each repository's files, not only its GitHub description.
 ## Knowledge graph: structural links
 
 The map can show two kinds of link, switched with the **Meaning** and **Structure** buttons. Node positions, types
-and areas stay the same; only the links, the "connected to" list and node size change.
+sizes and areas stay the same, and so does the camera; only the links and the "connected to" list change. In Structure
+mode each line carries a label saying what the two repositories share.
 
 - **Meaning:** similarity of purpose, as described above.
 - **Structure:** facts found in the code. Two repositories are linked when they share a programming language, a

@@ -63,14 +63,15 @@
     $('linkSeg').hidden = !model.linkSets.structure;
   }
   // Creates the WebGL scene for the current model. Called again whenever links or layout change.
-  function mount() {
+  function mount(keepCamera) {
     shownDetail = -1;
+    var cam = keepCamera && scene ? scene.cameraState() : null;
     try {
       if (scene) {            // rebuild: drop the old WebGL scene and its event handlers with a fresh canvas
         scene.stop();
         var old = $('stage'), fresh = old.cloneNode(false); old.parentNode.replaceChild(fresh, old); $('labels').textContent = '';
       }
-      scene = window.RepoScene.create($('stage'), $('labels'), model, { onPick: open, onRotate: showRotate });
+      scene = window.RepoScene.create($('stage'), $('labels'), model, { onPick: open, onRotate: showRotate }, cam);
     } catch (err) {
       scene = null; $('mapNote').hidden = false; state.view = 'list'; $('viewMap').disabled = true;
     }
@@ -79,9 +80,7 @@
   function setLinkMode(mode) {
     if (mode === state.linkMode || !model.linkSets[mode]) return;
     state.linkMode = mode; P.useLinks(model, mode);
-    var keep = state.selected; state.selected = -1;
-    mount(); showRotate(false); if (scene) scene.setAutoRotate(false);
-    state.selected = keep; if (keep >= 0 && scene && state.view === 'map') scene.flyTo(keep);
+    mount(true);            // same camera position: only the lines change
     render();
   }
 
@@ -249,6 +248,10 @@
     $('viewMap').setAttribute('aria-pressed', state.view === 'map'); $('viewList').setAttribute('aria-pressed', state.view === 'list');
     $('listView').hidden = state.view !== 'list';
     if (scene) scene.setView(sceneView());
+    $('linkNote').hidden = !model.linkSets.structure;
+    $('linkNote').textContent = state.linkMode === 'structure'
+      ? 'Structure: ' + model.links.length + ' links. A line joins two repositories that share a programming language, dependency, service or deployment target. The label on each line says what they share.'
+      : 'Meaning: ' + model.links.length + ' links. A line joins two repositories with a similar purpose. Thicker means more similar.';
     $('linksMeaning').setAttribute('aria-pressed', state.linkMode === 'meaning'); $('linksStructure').setAttribute('aria-pressed', state.linkMode === 'structure');
     renderResults(); renderTypes(); renderDetail(); if (state.view === 'list') renderList();
     try { if (window.claude && window.claude.hot) window.claude.hot.snapshot(snapshot); } catch (e) {}

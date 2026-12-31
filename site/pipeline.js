@@ -486,12 +486,13 @@
     return { neighbours: nb, strength: strength };
   }
   // Switches which relationship the map's links show: 'meaning' (similarity) or 'structure' (shared technology and
-  // cross-references). Positions, types and areas do not change; links, neighbours and node size do.
+  // cross-references). Positions, sizes, types and areas do not change; links and neighbours do.
   function useLinks(model, mode) {
-    var set = model.linkSets[mode] || model.linkSets.meaning, max = Math.max.apply(null, set.strength) || 1;
+    var set = model.linkSets[mode] || model.linkSets.meaning;
     model.linkMode = model.linkSets[mode] ? mode : 'meaning';
     model.links = set.links;
-    model.nodes.forEach(function (n, i) { n.neighbours = set.neighbours[i]; n.strength = set.strength[i]; n.size = Math.sqrt(set.strength[i] / max); });
+    // Node size is left alone, so that switching changes the lines and nothing else.
+    model.nodes.forEach(function (n, i) { n.neighbours = set.neighbours[i]; n.strength = set.strength[i]; });
     return model;
   }
 
