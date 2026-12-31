@@ -154,9 +154,11 @@
     // In Structure mode every link carries a label saying what the two repositories share.
     var linkLabels = model.linkMode === 'structure' ? model.links.map(function (l, i) {
       var el = document.createElement('div'); el.className = 'llabel';
-      el.textContent = (l.shared && l.shared.length ? l.shared.join(' \u00b7 ') : '') + (l.reference ? (l.shared && l.shared.length ? ' \u00b7 ' : '') + 'named in files' : '');
+      // The label says what the line stands for in words: "Shares Vercel \u00b7 JavaScript", so it does not read as stray text.
+      var has = l.shared && l.shared.length;
+      el.textContent = (has ? 'Shares ' + l.shared.join(' \u00b7 ') : '') + (l.reference ? (has ? ' \u00b7 named in files' : 'Named in files') : '');
       labelLayer.appendChild(el);
-      return { el: el, mid: links[i].a.clone().add(links[i].b).multiplyScalar(0.5), link: links[i] };
+      return { el: el, mid: links[i].a.clone().add(links[i].b).multiplyScalar(0.5), pt: new THREE.Vector3(), link: links[i] };
     }) : [];
 
     // Particles travel along active links only; speed is proportional to similarity.
@@ -229,10 +231,12 @@
     function whenArrived(cb) { arriveCb = cb; }
     function flyToArea(a) { goal.target.copy(a.center); goal.radius = Math.max(R * 0.9, a.radius * 3.6); autoRotate = false; handlers.onRotate(false); }
     function zoomBy(f) { goal.radius = Math.max(14, Math.min(R * 6, goal.radius * f)); }
-    function overview() { goal.target.set(0, 0, 0); goal.radius = R * 4.1; }
+    function resumeAuto() { if (!reduceMotion && !autoRotate) { autoRotate = true; handlers.onRotate(true); } }
+    function overview() { goal.target.set(0, 0, 0); goal.radius = R * 4.1; resumeAuto(); }
     // Zoom level: 0 = repositories, 1 = types only. Blends between R*3.9 and R*4.8 camera distance.
     var zoomOut = 0;
-    function reset() { goal.target.set(0, 0, 0); goal.radius = HOME.radius; }
+    // Reset view returns to the starting state, and that includes rotation.
+    function reset() { goal.target.set(0, 0, 0); goal.radius = HOME.radius; resumeAuto(); }
     function setAutoRotate(on) { autoRotate = on; }
 
     // Pointer, wheel and keyboard orbit controls.
@@ -455,13 +459,25 @@
         n.tl += (n.want - n.tl) * kFade;
         place(n.el, n.core.position, n.ox, n.oy, n.tl);
       });
-      // Nearest first; a label that would overlap one already placed is left out, so the text stays readable.
-      var placedLL = [];
+      // Link labels, nearest first. Each tries the middle of its line, then points either side of the middle, and takes
+      // the first spot that is clear of repository names, type names, repository discs and other link labels.
+      // A label with no clear spot is left out, so text never sits on text.
+      var placedLL = [], llScale = Math.min(labelZoom, 1.6), LL_T = [0.5, 0.38, 0.62, 0.28, 0.72];
       linkLabels.forEach(function (ll) { ll.d = camera.position.distanceTo(ll.mid); });
       linkLabels.slice().sort(function (x, y) { return x.d - y.d; }).forEach(function (ll) {
-        var sp = ll.link.mesh.visible && zoomOut < 0.5 ? toScreen(ll.mid) : null;
-        var w = ll.el.textContent.length * 7.5 + 22, h = 26;
-        if (sp && placedLL.some(function (q) { return Math.abs(q[0] - sp[0]) < (q[2] + w) / 2 && Math.abs(q[1] - sp[1]) < h; })) sp = null;
+        var sp = null, w = (ll.el.textContent.length * 7.5 + 22) * llScale, h = 26 * llScale;
+        if (ll.link.mesh.visible && zoomOut < 0.5) for (var ti = 0; ti < LL_T.length && !sp; ti++) {
+          var c = toScreen(ll.pt.copy(ll.link.a).lerp(ll.link.b, LL_T[ti]));
+          if (!c) continue;
+          var x0 = c[0] - w / 2, y0 = c[1] - h / 2, clash = false, q;
+          for (q = 0; q < placedLL.length && !clash; q++) clash = Math.abs(placedLL[q][0] - c[0]) < (placedLL[q][2] + w) / 2 + 4 && Math.abs(placedLL[q][1] - c[1]) < h + 2;
+          for (q = 0; q < taken.length && !clash; q++) { var r = taken[q]; clash = x0 < r[0] + r[2] + 6 && x0 + w + 6 > r[0] && y0 < r[1] + r[3] + 4 && y0 + h + 4 > r[1]; }
+          for (q = 0; q < discs.length && !clash; q++) {
+            var d = discs[q], cx = Math.max(x0, Math.min(d[0], x0 + w)), cy = Math.max(y0, Math.min(d[1], y0 + h));
+            clash = (cx - d[0]) * (cx - d[0]) + (cy - d[1]) * (cy - d[1]) < d[2] * d[2];
+          }
+          if (!clash) sp = c;
+        }
         if (!sp) { ll.el.style.visibility = 'hidden'; return; }
         placedLL.push([sp[0], sp[1], w]);
         var far = Math.max(0, Math.min(1, (ll.d - orbit.radius + R * 0.2) / (R * 1.2)));

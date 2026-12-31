@@ -75,7 +75,7 @@ reading each repository's files, not only its GitHub description.
 
 The map can show two kinds of link, switched with the **Meaning** and **Structure** buttons. Node positions, types
 sizes and areas stay the same, and so does the camera; only the links and the "connected to" list change. In Structure
-mode each line carries a label saying what the two repositories share.
+mode each line carries a label saying what the two repositories share, for example "Shares Vercel · JavaScript".
 
 With Structure selected, a row of buttons steps through the kinds of comparison: All, Languages, Dependencies,
 Services, Deployment and Named in files (arrows move to the previous or next kind that has links). "All" keeps each
@@ -130,3 +130,32 @@ If the model cannot load (offline, or a host that blocks the download), everythi
   For these 17 small, independent repositories they yield only four links.
 - Voice search uses the browser's speech recognition where available. The Claude ranking exists only inside claude.ai.
 - Area and type names are generated from shared terms and can read mechanically.
+
+## Refreshing the data
+
+The map's data lives in three files under `site/`: `repos.json` (one record per repository), `structure.json` (the
+file scan) and `embeddings.json` (one vector per repository). The **Refresh data** workflow
+(`.github/workflows/ingest.yml`) rebuilds all three every Monday, or on demand from the Actions tab, and opens a pull
+request from `data/refresh` into `staging`. It follows the same branch policy as any other change.
+
+| Step | Command | What it does |
+| --- | --- | --- |
+| Fetch | `npm run fetch` | Lists the owner's public repositories through the GitHub API and reads each README. |
+| Clone | `npm run clone -- --into <folder>` | Shallow-clones each repository. Nothing in a clone is executed. |
+| Scan | `npm run scan -- --clones <folder>` | Reads the clones and writes `structure.json`. |
+| Embed | `npm run embed` | Computes the vectors and writes `embeddings.json`. |
+
+Settings are in `repomap.config.json`: `owner` (GitHub user or organisation), `includeForks`, `includeArchived` and
+`exclude` (repository names to leave off the map). To map a different account, change `owner`.
+
+On each run, facts that GitHub owns (description, language, last push, README extract) are refreshed. Curated fields
+(`words` and `classification`) are kept. A new repository appears with no classification until one is written.
+
+One-time repository setting the workflow needs: Settings > Actions > General > Workflow permissions > tick
+"Allow GitHub Actions to create and approve pull requests".
+
+## Small screens
+
+The bottom panel (captions, colour key, comparison buttons and map controls) collapses to a single "Controls" button.
+On screens up to 760 px wide it starts collapsed so the map is clear; on wider screens it starts open. The last choice
+is remembered in the browser. While collapsed in Structure mode, the button names the comparison in use.
