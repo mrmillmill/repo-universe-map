@@ -53,6 +53,12 @@ Rule adopted at the start: every visual element must encode something about the 
 - Areas are wrapped onto the sphere with an azimuthal equidistant projection, which keeps spacing at the rim of a
   large area. The earlier projection squeezed it.
 
+## Uniform classification (added during review of the embedding model)
+- With raw fields, the model grouped five unrelated repositories as "Html + Web": most had no description, so the
+  language was the only signal. Every repository now has the same five classification fields, written after reading
+  its files. Similarity uses name, purpose, domain and kind, and ignores the programming language.
+- Two repositories are empty and one holds only a README; they are classified as placeholders, by their stated intent.
+
 ## Embedding model (feature/embedding-model)
 - Similarity now comes from `all-MiniLM-L6-v2` run in the browser with Transformers.js 4.3.2 (WebAssembly, 8-bit
   quantised). WebGPU was not needed at this scale and is left for larger sets.

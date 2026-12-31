@@ -32,6 +32,22 @@ The page is static: `site/index.html` plus three scripts and one data file. No b
 | `docs/ROADMAP.md` | Planned work |
 | `docs/BRANCHING.md` | Branch roles and the release flow |
 
+## Repository records and classification
+
+Each record in `site/repos.json` carries a `classification` with the same five fields for every repository:
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `kind` | What sort of thing it is | Interactive simulator, REST API, Static website, Mobile application, Script, Test suite, Tutorial exercise, Writing, Placeholder |
+| `domain` | Subject area, as `Area: topic` | for example `Education: mathematics`, `Health: medication management` |
+| `platform` | Where it runs | Browser, Node.js server, iOS, Python, Jekyll site, None |
+| `purpose` | One sentence, verb first, saying what it does | free text |
+| `status` | State of the code | active, archived, placeholder |
+
+Similarity is computed from the name, `purpose`, `domain` and `kind`. The programming language is deliberately left
+out: shared technology is a structural relationship, handled separately. The classifications were written after
+reading each repository's files, not only its GitHub description.
+
 ## How it works
 
 1. **Vectors.** Two kinds, both built from each repository's name, description, README excerpt and language:

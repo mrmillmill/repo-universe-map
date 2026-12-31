@@ -7,7 +7,10 @@ m.index.vectors.forEach(v=>assert(Math.abs(Object.values(v).reduce((s,x)=>s+x*x,
 m.links.forEach(l=>{assert(l.weight>=opts.minSim&&l.weight<=1+1e-9);assert(l.source<l.target);});
 assert.strictEqual(new Set(m.links.map(l=>l.source+'-'+l.target)).size,m.links.length,'no duplicate edges');
 // strongest edge is the gauss pair; medrx pair linked
-assert.deepStrictEqual([name(m.links[0].source),name(m.links[0].target)],['gauss-math-portal','gauss-math-api']);
+const typeOfName=n=>m.nodes.find(x=>x.repo.name===n).type;
+assert.strictEqual(typeOfName('gauss-math-portal'),typeOfName('gauss-math-api'),'gauss pair shares a type');
+assert.strictEqual(typeOfName('MedRXiOS-MobileApp'),typeOfName('medRXiOS-Website'),'medrx pair shares a type');
+assert.strictEqual(new Set(['blockchain-explorer-simulator','precalculus-simulator','Zulu-CircuitSimulator'].map(typeOfName)).size,1,'the three simulators share a type');
 // every repo has exactly one type
 assert.strictEqual(m.types.reduce((s,t)=>s+t.members.length,0),repos.length);
 // layout deterministic and inside the sphere

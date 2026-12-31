@@ -310,7 +310,9 @@
     $('dType').style.color = t.color; $('dType').style.borderColor = t.color;
     $('dLink').href = 'https://github.com/' + r.id;
     items.push([$('dName'), r.name], [$('dId'), r.id], [$('dType'), t.label],
-      [$('dDesc'), r.description || r.readme || 'No description on GitHub.'],
+      [$('dDesc'), (r.classification && r.classification.purpose) || r.description || r.readme || 'No description on GitHub.'],
+      [$('dKind'), (r.classification && r.classification.kind) || 'Not classified'], [$('dDomain'), (r.classification && r.classification.domain) || 'Not classified'],
+      [$('dPlatform'), (r.classification && r.classification.platform) || 'Not classified'],
       [$('dArea'), model.areas[n.area].label], [$('dLang'), r.language || 'Not detected'], [$('dUpdated'), fmtDate(r.updated)],
       [$('dPos'), 'r ' + n.polar.r.toFixed(2) + '  \u03b8 ' + n.polar.theta.toFixed(0) + '\u00b0  \u03c6 ' + n.polar.phi.toFixed(0) + '\u00b0']);
     var list = $('dNear'); list.textContent = '';

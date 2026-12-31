@@ -57,7 +57,10 @@
     add(tokenize(fields.words), 3);
     add(tokenize(fields.description), 2);
     add(tokenize(fields.readme), 1);
-    if (fields.language) add(tokenize(fields.language), 0.75);
+    var c = fields.classification;
+    if (c) {                       // uniform classification: what the repository is for outweighs what it is written in
+      add(tokenize(c.domain), 3); add(tokenize(c.purpose), 2); add(tokenize(c.kind), 1.5);
+    } else if (fields.language) add(tokenize(fields.language), 0.75);
     return w;
   }
 
@@ -127,9 +130,14 @@
 
   // ---------- dense embeddings (sentence-embedding model) ----------
   // The text given to the embedding model for one repository. Shared by the browser and scripts/embed.mjs.
+  // With a classification, the text is its uniform fields: every repository is described in the same shape, so the
+  // model compares purpose and domain. The programming language is left out on purpose: shared technology is a
+  // structural relationship, not a similarity of meaning. Without a classification, the raw fields are used.
   function embedText(r) {
-    return [r.words || r.name, r.description, r.readme, r.language ? 'Language: ' + r.language + '.' : '']
-      .filter(Boolean).join('. ').replace(/\s+/g, ' ').trim();
+    var c = r.classification, parts;
+    if (c) parts = [r.words || r.name, c.purpose, 'Domain: ' + c.domain, 'Kind: ' + c.kind, r.description];
+    else parts = [r.words || r.name, r.description, r.readme, r.language ? 'Language: ' + r.language + '.' : ''];
+    return parts.filter(Boolean).join('. ').replace(/\.\./g, '.').replace(/\s+/g, ' ').trim();
   }
   // Short stable hash of a string (FNV-1a, 32-bit), used to detect that a stored vector is out of date.
   function hashText(t) {
