@@ -1,9 +1,11 @@
 # Roadmap
 
 ## Next
-1. **Code knowledge graph.** Parse each repository (files, imports, dependencies) and add structural links
+1. **Code knowledge graph.** *Phase 1 in review (feature/knowledge-graph): repository-level facts and a Meaning/Structure
+   link toggle. Phase 2: files, functions and calls inside each repository, and exposing the graph to agents.*
+   Parse each repository (files, imports, dependencies) and add structural links
    alongside similarity links, with a toggle for what the links mean. Expose the same graph to coding agents.
-2. **In-browser embedding model.** Replace TF-IDF with a sentence-embedding model run locally through WebGPU
+2. **In-browser embedding model.** *In review (feature/embedding-model).* Replace TF-IDF with a sentence-embedding model run locally through WebGPU
    (for example Transformers.js), for meaning-based similarity and search with no service call.
 
 ## Supporting work
