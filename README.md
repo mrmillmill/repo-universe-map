@@ -27,6 +27,7 @@ The page is static: `site/index.html` plus three scripts and one data file. No b
 | `test/browser/` | Headless Chrome scripts used during development (Playwright, Python) |
 | `docs/DECISIONS.md` | What was built and why, in order |
 | `docs/ROADMAP.md` | Planned work |
+| `docs/BRANCHING.md` | Branch roles and the release flow |
 
 ## How it works
 
